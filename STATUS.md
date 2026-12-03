@@ -105,6 +105,11 @@ One line each — see the plan/spec doc for implementation detail, or
 
 ## What's left
 
+`ROADMAP.md` (added 2026-12-03) now holds the forward plan: Phases 0–5
+(loose ends, structured output + citation validation, prompt-injection
+guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
+No phase has started; Phase 0 is next. Ask Ken before starting each phase.
+
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the
 local LLM is meant to stay generic, not fine-tuned to this project's
@@ -145,7 +150,7 @@ git status                   # anything in flight
 pytest -q                    # confirm the suite still passes
 ```
 
-<!-- STATUS_COMMIT: 5c43eb0 -->
+<!-- STATUS_COMMIT: 483c793 -->
 <!-- This HTML comment is machine-read by a Stop hook (.claude/settings.json)
      that nags to refresh this file whenever HEAD moves past this hash.
      Update it to the current `git rev-parse --short HEAD` every time you
