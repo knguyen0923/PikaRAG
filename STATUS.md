@@ -127,6 +127,8 @@ Only one other known item, and it's external:
 
 ## Useful pointers
 
+- `ROADMAP.md` — multi-phase backlog (Phases 0–5) for the Lockheed AI
+  Engineer fit; work one phase at a time, check in with Ken before each
 - `IMPROVEMENTS.md` — prioritized improvement backlog (portfolio review)
 - `TAKEAWAYS.md` — portfolio retrospective (tech stack, architecture,
   what was learned)
