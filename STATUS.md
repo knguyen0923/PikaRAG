@@ -134,6 +134,8 @@ Only one other known item, and it's external:
 
 - `ROADMAP.md` — multi-phase backlog (Phases 0–5) for the Lockheed AI
   Engineer fit; work one phase at a time, check in with Ken before each
+- `PHASEPLAN.md` — detailed implementation plan for ROADMAP Phase 0
+  (loose ends) and Phase 1 (structured output + citation validation)
 - `IMPROVEMENTS.md` — prioritized improvement backlog (portfolio review)
 - `TAKEAWAYS.md` — portfolio retrospective (tech stack, architecture,
   what was learned)
