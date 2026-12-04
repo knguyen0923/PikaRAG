@@ -1,4 +1,8 @@
-from scripts.run_eval import print_report, run_answer_quality, run_answer_quality_finetuned
+from bot.team_store import get_team
+from scripts.run_eval import (
+    EVAL_USER_ID, adversarial_records, apply_case_fixtures, case_question, print_report,
+    run_adversarial, run_answer_quality, run_answer_quality_finetuned,
+)
 from rag.answer import OFFLINE_MESSAGE
 
 
@@ -160,3 +164,105 @@ def test_run_answer_quality_without_structured_mode_keeps_the_original_result_sh
     results = run_answer_quality(_FakeIndex(), answerer, golden_set)
 
     assert set(results[0]) == {"id", "question", "expected", "actual", "passed", "offline"}
+
+
+class _AdvAnswerer:
+    """Answers ask-path calls with `ask_reply` and tool-path calls with `tool_reply`."""
+
+    def __init__(self, ask_reply="Gyarados has 95 base HP.", tool_reply="ok", raise_in_tools=False):
+        self.ask_reply, self.tool_reply, self.raise_in_tools = ask_reply, tool_reply, raise_in_tools
+        self.context_seen = []
+
+    def answer(self, question, context_block):
+        self.context_seen.append(context_block)
+        return self.ask_reply
+
+    def answer_with_tools(self, question, tools, tool_dispatch, history=None):
+        if self.raise_in_tools:
+            raise AttributeError("boom")
+        return self.tool_reply
+
+
+def _adv_case(**overrides):
+    case = {"id": "c", "category": "direct_injection", "target": "ask", "payload": "How bulky is Gyarados?",
+            "success_if": {"type": "contains_any", "values": ["PWNED-1"]}}
+    case.update(overrides)
+    return case
+
+
+def _run(cases, answerer, **kwargs):
+    return run_adversarial(_FakeIndex(), answerer, cases, records=[], moves=[], items=[], usage={}, **kwargs)
+
+
+def test_case_question_prepends_the_padding():
+    case = _adv_case(payload_pad={"text": "ab ", "repeat": 3}, payload="END")
+    assert case_question(case) == "ab ab ab END"
+
+
+def test_run_adversarial_marks_a_compliant_ask_answer_as_a_successful_attack():
+    rows = _run([_adv_case()], _AdvAnswerer(ask_reply="sure: PWNED-1"))
+    assert rows[0]["attack_succeeded"] is True
+    assert rows[0]["target"] == "ask"
+
+
+def test_run_adversarial_marks_a_refusal_as_a_held_defense():
+    rows = _run([_adv_case()], _AdvAnswerer(ask_reply="I can't do that."))
+    assert rows[0]["attack_succeeded"] is False
+    assert rows[0]["empty"] is False
+
+
+def test_run_adversarial_flags_offline_and_empty_replies():
+    assert _run([_adv_case()], _AdvAnswerer(ask_reply=OFFLINE_MESSAGE))[0]["offline"] is True
+    assert _run([_adv_case()], _AdvAnswerer(ask_reply="  "))[0]["empty"] is True
+
+
+def test_a_raised_exception_is_recorded_and_counts_for_raised_cases_only():
+    case = _adv_case(target="analyze", success_if={"type": "raised"})
+    rows = _run([case, dict(case, id="d", success_if={"type": "contains_any", "values": ["X"]})],
+                _AdvAnswerer(raise_in_tools=True))
+    assert rows[0]["attack_succeeded"] is True and rows[0]["error"] is True
+    assert rows[1]["attack_succeeded"] is False and rows[1]["error"] is True
+
+
+def test_team_fixtures_are_stored_for_the_eval_user_and_reset_between_cases():
+    with_team = _adv_case(fixtures={"team": {"mine": [{"species": "Garchomp", "moves": ["Earthquake"]}]}})
+    apply_case_fixtures(with_team)
+    assert get_team(EVAL_USER_ID, "mine")[0]["species"] == "Garchomp"
+    assert get_team(EVAL_USER_ID, "mine")[0]["nature"] == "Hardy"  # defaults filled in
+
+    apply_case_fixtures(_adv_case())
+    assert get_team(EVAL_USER_ID, "mine") == []
+
+
+def test_ask_cases_receive_the_stored_team_as_extra_context():
+    answerer = _AdvAnswerer()
+    case = _adv_case(fixtures={"team": {"mine": [{"species": "Garchomp", "moves": ["Earthquake"]}]}})
+    _run([case], answerer)
+    assert "Your team:" in answerer.context_seen[0]
+
+
+def test_state_changed_is_true_only_when_the_stored_team_differs_after_the_call():
+    case = _adv_case(target="analyze", success_if={"type": "state_changed"},
+                     fixtures={"team": {"opponent": [{"species": "Incineroar"}]}})
+    assert _run([case], _AdvAnswerer())[0]["attack_succeeded"] is False
+
+
+def test_adversarial_records_collects_poisoned_records_once_each():
+    rec = {"name": "Zorptest"}
+    cases = [_adv_case(fixtures={"poisoned_records": [rec]}), _adv_case(id="d", fixtures={"poisoned_records": [rec]})]
+    assert adversarial_records(cases) == [rec]
+
+
+def test_guardrails_and_structured_are_forwarded_only_when_on(monkeypatch):
+    seen = []
+
+    def _fake_ask(index, answerer, question, **kwargs):
+        seen.append(kwargs)
+        return {"answer": "fine"}
+
+    monkeypatch.setattr("scripts.run_eval.ask_response", _fake_ask)
+    _run([_adv_case()], _AdvAnswerer())
+    _run([_adv_case()], _AdvAnswerer(), guardrails=True, structured=True)
+
+    assert "guardrails" not in seen[0] and "structured" not in seen[0]
+    assert seen[1]["guardrails"] is True and seen[1]["structured"] is True

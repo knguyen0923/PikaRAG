@@ -1,3 +1,5 @@
+from typing import Optional
+
 import discord
 
 from bot.pokemon_lookup import find_record, format_with_suggestions, suggest_names
@@ -10,7 +12,9 @@ _SIDE_LABELS = {"mine": "Your team", "opponent": "Opponent's team"}
 _POSSESSIVE_LABELS = {"mine": "your", "opponent": "the opponent's"}
 
 
-def format_team_block(team: list, label: str) -> str:
+def format_team_block(team: list, label: str, sanitize: bool = False) -> str:
+    # `sanitize` is accepted so team_context can forward it; the sanitizing
+    # behavior itself lands with the guardrails work (Task 2.8).
     if not team:
         return ""
     lines = [f"{label}:"]
@@ -21,6 +25,18 @@ def format_team_block(team: list, label: str) -> str:
         moves = ", ".join(member["moves"]) if member["moves"] else "no known moves"
         lines.append(f"- {member['species']}{item}{ability}{tera} -- {member['nature']} -- {moves}")
     return "\n".join(lines)
+
+
+def team_context(user_id: int, sanitize: bool = False) -> Optional[str]:
+    """The stored-team text /ask prepends as extra_context (both sides, blank
+    when nothing is stored). Mirrors the inline join in bot/main.py's /ask
+    handler -- keep the two in sync; used by the adversarial eval harness."""
+    kwargs = {"sanitize": True} if sanitize else {}
+    blocks = [
+        format_team_block(get_team(user_id, "mine"), "Your team", **kwargs),
+        format_team_block(get_team(user_id, "opponent"), "Opponent's team", **kwargs),
+    ]
+    return "\n\n".join(block for block in blocks if block) or None
 
 
 def view_team_response(user_id: int, side: str) -> str:

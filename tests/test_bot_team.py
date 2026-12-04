@@ -2,7 +2,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 from bot.commands.team import (
-    import_team_response, scout_response, view_team_response, format_team_block, TeamView,
+    import_team_response, scout_response, view_team_response, format_team_block, TeamView, team_context,
 )
 from bot.commands.team import (
     ImportConfirmView, ViewTeamButtonView, finalize_import, prepare_import,
@@ -365,3 +365,22 @@ def test_view_team_button_view_interaction_check_rejects_a_different_user():
     allowed = asyncio.run(view.interaction_check(interaction))
 
     assert allowed is False
+
+
+def _member(species, ability=None, moves=()):
+    return {"species": species, "nickname": None, "gender": None, "item": None, "ability": ability,
+            "level": 50, "tera_type": None, "evs": {}, "ivs": {}, "nature": "Hardy", "moves": list(moves)}
+
+
+def test_team_context_joins_both_sides_like_the_ask_handler():
+    store_team(7, "mine", [_member("Garchomp", moves=["Earthquake"])])
+    store_team(7, "opponent", [_member("Incineroar")])
+
+    text = team_context(7)
+
+    assert text.startswith("Your team:")
+    assert "Opponent's team:" in text
+
+
+def test_team_context_is_none_when_nothing_is_stored():
+    assert team_context(99999) is None
