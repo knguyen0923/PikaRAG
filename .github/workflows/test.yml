@@ -34,3 +34,24 @@ jobs:
       - name: Lint
         run: ruff check .
       - run: python -m pytest -q --cov --cov-report=term-missing
+
+  mcp:
+    # The mcp SDK needs Python >= 3.10; the main job above stays on 3.9.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-mcp.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-hf-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-hf-
+      - run: pip install -r requirements.txt -r requirements-mcp.txt
+      - run: python -m pytest tests_mcp -q

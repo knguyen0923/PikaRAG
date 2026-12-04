@@ -53,6 +53,61 @@ spread each time.
 - **`deploy/`** — systemd units + timers and an Oracle Cloud cloud-init
   script for always-on hosting
 
+### MCP server (local, read-only)
+
+`mcp_server/` exposes three tools to Claude Code / Claude Desktop over stdio:
+`search_pokemon_data` (retrieval, results carry chunk IDs), `get_usage_stats`
+and `calc_damage` (the same deterministic calculator `/analyze` uses). It
+shares `/analyze`'s tool implementations and argument guardrails, never needs
+an LLM, and is **not** deployed to the bot server.
+
+It needs Python 3.10+ (the `mcp` SDK), so it runs in its own venv:
+
+    /opt/homebrew/bin/python3.11 -m venv .venv-mcp
+    .venv-mcp/bin/pip install -r requirements.txt -r requirements-mcp.txt
+    .venv-mcp/bin/python scripts/mcp_smoke_client.py --search   # check it works
+
+Register it with Claude Code (use absolute paths; `PYTHONPATH` is needed
+because Claude Code starts the server from whatever directory you are in):
+
+    claude mcp add pikarag --scope user \
+      -e PYTHONPATH=/path/to/PikaRAG \
+      -- /path/to/PikaRAG/.venv-mcp/bin/python -m mcp_server
+
+Example session (real output of `scripts/mcp_smoke_client.py`):
+
+    tools: ['calc_damage', 'get_usage_stats', 'search_pokemon_data']
+
+    get_usage_stats(Garchomp): {
+      "pokemon": "Garchomp",
+      "usage": {
+        "moves": [
+          {
+            "name": "Dragon Claw",
+            "usage_pct": 89.4
+          },
+          {
+            "name": "Rock Slide",
+            "usage_pct": 82.0
+          },
+          {
+            "name": "Earthquake",
+            "usage_pct": 80.7
+          },
+          {
+            "name": " ...
+
+    calc_damage(Garchomp -> Incineroar, Earthquake):
+    Garchomp's Earthquake vs Incineroar: 156-186 damage (91.76%-109.41%) (KO chance).
+
+    search_pokemon_data (took 30.1s incl. index build):
+      [Gyarados-stats] Gyarados is a Water/Flying-type Pokemon with base stats HP 95, Attack 125, Defense 79, Sp.
+      [Gyarados-moveset] Gyarados's legal moveset includes: Aqua Tail, Attract, Avalanche, Bind, Bite, Blizzard, Bo
+
+The first `search_pokemon_data` call waits for an in-memory index to finish
+building (started in the background at launch); the other two tools answer
+immediately. Tests: `.venv-mcp/bin/python -m pytest tests_mcp -q`.
+
 See `pika-rag-project-plan.md` for the full build-order checklist and
 `docs/superpowers/` for design docs behind each shipped feature.
 
