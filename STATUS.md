@@ -120,8 +120,9 @@ One line each — see the plan/spec doc for implementation detail, or
 `ROADMAP.md` (added 2026-12-03) now holds the forward plan: Phases 0–5
 (loose ends, structured output + citation validation, prompt-injection
 guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
-Phase 0 is done (2026-12-03); Phase 1 (`PHASEPLAN.md`) is next. Ask Ken
-before starting each phase.
+Phase 0 is done (2026-12-03). Phase 1 (`PHASEPLAN.md`) is **in progress** on
+branch `feat/structured-ask`: code complete and unit-tested, live measurement
+and merge still pending — exact state and what's missing are in `RESUME.md`.
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the
@@ -160,7 +161,7 @@ git status                   # anything in flight
 pytest -q                    # confirm the suite still passes
 ```
 
-<!-- STATUS_COMMIT: 3252449 -->
+<!-- STATUS_COMMIT: d8bebaa -->
 <!-- This HTML comment is machine-read by a Stop hook (.claude/settings.json)
      that nags to refresh this file whenever HEAD moves past this hash.
      Update it to the current `git rev-parse --short HEAD` every time you
