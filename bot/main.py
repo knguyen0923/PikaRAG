@@ -94,7 +94,7 @@ def _owner_only(interaction: discord.Interaction) -> bool:
 
 def build_client(
     index=None, answerer=None, raw_answerer=None, records=None, moves=None, usage=None, items=None,
-    bm25_index=None,
+    bm25_index=None, structured_ask: bool = False,
 ) -> tuple[discord.Client, app_commands.CommandTree]:
     def _parse_channel_ids(env_var: str) -> set[int]:
         channel_ids: set[int] = set()
@@ -139,9 +139,12 @@ def build_client(
         ]
         extra_context = "\n\n".join(block for block in team_blocks if block) or None
         start_time = time.monotonic()
+        # Only passed when the flag is on, so the default path's call is
+        # unchanged from before structured mode existed.
+        structured_kwargs = {"structured": True} if structured_ask else {}
         result = await ask_response_async(
             index, answerer, question, records=records, items=items, extra_context=extra_context,
-            bm25_index=bm25_index,
+            bm25_index=bm25_index, **structured_kwargs,
         )
         latency_ms = int((time.monotonic() - start_time) * 1000)
         try:
@@ -151,10 +154,13 @@ def build_client(
                 retrieved_chunks=result["retrieved_chunks"],
                 sources=result["sources"],
                 best_distance=result["best_distance"],
-                gate_fired=result["answer"] == GATE_MESSAGE,
+                gate_fired=result["answer"] == GATE_MESSAGE and result.get("structured_status") != "fallback",
                 answer=result["answer"],
                 degraded=result["answer"] == OFFLINE_MESSAGE,
                 latency_ms=latency_ms,
+                structured_status=result.get("structured_status"),
+                retry_count=result.get("retry_count"),
+                failure_kinds=result.get("failure_kinds"),
             )
         except Exception:
             pass  # observability is best-effort; never blocks the answer
@@ -650,6 +656,7 @@ def main() -> None:
         usage=_load_usage(),
         items=items,
         bm25_index=BM25Index(records, items),
+        structured_ask=os.environ.get("STRUCTURED_ASK") == "1",
     )
     client.run(token)
 

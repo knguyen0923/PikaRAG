@@ -1929,3 +1929,75 @@ def test_build_client_forwards_bm25_index_to_the_ask_handler(monkeypatch):
     asyncio.run(ask_command.callback(interaction, question="A question"))
 
     assert captured["bm25_index"] is sentinel_bm25_index
+
+
+class _StructuredFakeIndex:
+    def query(self, question, n_results=5, where=None):
+        return [
+            {
+                "id": "Gyarados-stats",
+                "text": "Gyarados base HP: 95.",
+                "metadata": {"pokemon": "Gyarados", "chunk_type": "stats"},
+                "distance": 0.3,
+            }
+        ]
+
+
+def _run_ask(tree, question="How bulky is Gyarados?"):
+    ask_command = tree.get_command("ask")
+    interaction = MagicMock()
+    interaction.user.id = 9300
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+    asyncio.run(ask_command.callback(interaction, question=question))
+    return interaction
+
+
+def test_ask_command_with_structured_ask_uses_validated_json_and_short_source_tags():
+    class _Answerer:
+        def answer_structured(self, question, context_block, feedback=None):
+            return '{"answer": "95 base HP.", "citations": ["Gyarados-stats"], "insufficient_context": false}'
+
+        def answer(self, question, context_block):
+            raise AssertionError("plain answer() must not be used in structured mode")
+
+    _client, tree = build_client(index=_StructuredFakeIndex(), answerer=_Answerer(), structured_ask=True)
+
+    interaction = _run_ask(tree)
+
+    sent_text = _extract_text(interaction.followup.send)
+    assert "95 base HP." in sent_text
+    assert "Sources: Gyarados — stats" in sent_text
+
+
+def test_ask_command_without_structured_ask_keeps_the_plain_answer_path():
+    class _Answerer:
+        def answer(self, question, context_block):
+            return "Gyarados has 95 base HP."
+
+    _client, tree = build_client(index=_StructuredFakeIndex(), answerer=_Answerer())
+
+    interaction = _run_ask(tree)
+
+    sent_text = _extract_text(interaction.followup.send)
+    assert "Gyarados has 95 base HP." in sent_text
+    assert "Sources: Gyarados (stats)" in sent_text
+
+
+def test_ask_command_logs_structured_fields_and_does_not_count_a_fallback_as_a_gate_hit(monkeypatch):
+    calls = []
+    monkeypatch.setattr("bot.main.log_ask", lambda **kwargs: calls.append(kwargs))
+
+    class _Answerer:
+        def answer_structured(self, question, context_block, feedback=None):
+            return "not json at all"
+
+    _client, tree = build_client(index=_StructuredFakeIndex(), answerer=_Answerer(), structured_ask=True)
+
+    _run_ask(tree)
+
+    logged = calls[0]
+    assert logged["structured_status"] == "fallback"
+    assert logged["retry_count"] == 1
+    assert logged["failure_kinds"] == ["parse", "parse"]
+    assert logged["gate_fired"] is False

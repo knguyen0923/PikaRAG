@@ -214,3 +214,14 @@ sudo -u pikarag git pull
 sudo -u pikarag .venv/bin/pip install -r requirements.txt
 sudo systemctl restart pikarag-bot.service
 ```
+
+### Structured `/ask` (`STRUCTURED_ASK`)
+
+`STRUCTURED_ASK=1` in `/opt/pikarag/.env` makes `/ask` return validated JSON
+with citations checked against the retrieved chunks (see `.env.example`).
+It is **off by default**; deploying the code does not change behavior. The
+first request after a restart adds three nullable columns to
+`data/observability.db` automatically (non-destructive). To enable: add the
+line, `sudo systemctl restart pikarag-bot.service`, try a few `/ask` calls,
+and check `/debug-last` shows a `Structured:` line. **Rollback:** remove the
+line and restart -- no code revert needed.
