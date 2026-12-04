@@ -3,6 +3,8 @@ from typing import Optional
 
 import requests
 
+from rag.schema import AskAnswer
+
 SYSTEM_PROMPT = (
     "You are a Pokemon VGC doubles assistant. Answer the user's question "
     "using only the information in the provided context. If the context "
@@ -23,6 +25,23 @@ TOOLS_SYSTEM_PROMPT = (
     "damage yourself -- always call run_damage_calc for any damage "
     "question. Give a concise final answer once you have what you need."
 )
+
+STRUCTURED_SYSTEM_PROMPT = (
+    "You are a Pokemon VGC doubles assistant. Answer using only the provided "
+    "context. Each context passage starts with an ID in square brackets. "
+    "Reply with one JSON object with keys: answer (string), citations (list "
+    "of the exact IDs, without brackets, of the passages you used), and "
+    "insufficient_context (true only if the context does not contain the "
+    "answer). If the context lacks the answer, set insufficient_context to "
+    "true, citations to [], and say you don't know in answer. Never cite an "
+    "ID that does not appear in the context."
+)
+
+# Set from the on-demand check in scripts/check_structured_output.py (Task
+# 1.1): whether to let the thinking model think before the constrained JSON,
+# and how many tokens to allow. Update both from the measured results.
+STRUCTURED_THINK = False
+STRUCTURED_NUM_PREDICT = 2048
 
 # Returned by answer_with_tools when the model's tool call is malformed or
 # hallucinated (unknown tool name, non-object arguments, or a dispatch
@@ -69,6 +88,36 @@ class OllamaAnswerer:
                     ],
                     "stream": False,
                     "options": {"num_predict": 1024},
+                },
+                timeout=self._timeout,
+            )
+            response.raise_for_status()
+            return response.json()["message"]["content"]
+        except (requests.RequestException, KeyError, TypeError) as e:
+            print(f"OllamaAnswerer call failed: {e!r}")
+            return OFFLINE_MESSAGE
+
+    def answer_structured(self, question: str, context_block: str, feedback: Optional[str] = None) -> str:
+        """Like answer(), but asks Ollama to constrain the reply to AskAnswer's
+        JSON schema via the `format` parameter and returns the raw content
+        string for rag/structured.py to validate. `feedback`, when given, is
+        the validation error from a rejected first attempt."""
+        user_content = f"Context:\n{context_block}\n\nQuestion: {question}"
+        if feedback:
+            user_content += f"\n\nYour previous reply was rejected: {feedback} Reply again with corrected JSON."
+        try:
+            response = self._client.post(
+                f"http://{self._host}/api/chat",
+                json={
+                    "model": self._model,
+                    "messages": [
+                        {"role": "system", "content": STRUCTURED_SYSTEM_PROMPT},
+                        {"role": "user", "content": user_content},
+                    ],
+                    "stream": False,
+                    "format": AskAnswer.model_json_schema(),
+                    "think": STRUCTURED_THINK,
+                    "options": {"num_predict": STRUCTURED_NUM_PREDICT},
                 },
                 timeout=self._timeout,
             )

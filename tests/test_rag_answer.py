@@ -367,3 +367,31 @@ def test_answer_with_tools_returns_offline_message_on_connection_error():
     result = answerer.answer_with_tools("q?", tools=[], tool_dispatch={})
 
     assert result == OFFLINE_MESSAGE
+
+
+def test_answer_structured_sends_the_askanswer_json_schema_as_format():
+    client = _FakeOllamaClient(response_json={"message": {"content": '{"answer": "x"}'}})
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    result = answerer.answer_structured("Q?", "[Gyarados-stats] text")
+
+    assert result == '{"answer": "x"}'
+    sent = client.calls[0]["json"]
+    assert sent["format"]["properties"].keys() >= {"answer", "citations", "insufficient_context"}
+    assert "[Gyarados-stats] text" in sent["messages"][1]["content"]
+
+
+def test_answer_structured_appends_retry_feedback_to_the_user_message():
+    client = _FakeOllamaClient(response_json={"message": {"content": "{}"}})
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    answerer.answer_structured("Q?", "ctx", feedback="You cited IDs that are not in the context: ['X'].")
+
+    assert "You cited IDs that are not in the context" in client.calls[0]["json"]["messages"][1]["content"]
+
+
+def test_answer_structured_returns_the_offline_message_on_a_network_failure():
+    client = _FakeOllamaClient(exception=requests.ConnectionError("down"))
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    assert answerer.answer_structured("Q?", "ctx") == OFFLINE_MESSAGE

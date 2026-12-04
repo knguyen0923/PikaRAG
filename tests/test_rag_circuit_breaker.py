@@ -131,3 +131,25 @@ def test_breaker_half_open_failure_reopens_the_breaker_for_another_cooldown():
     assert breaker.state == OPEN
     clock.advance(1.0)
     assert breaker.state == HALF_OPEN
+
+
+class _FakeStructuredAnswerer:
+    def __init__(self, results):
+        self._results = list(results)
+
+    def answer_structured(self, question, context_block, feedback=None):
+        return self._results.pop(0)
+
+
+def test_answer_structured_opens_the_breaker_after_repeated_offline_results():
+    breaker = CircuitBreaker(_FakeStructuredAnswerer([OFFLINE_MESSAGE] * 3), failure_threshold=3)
+    for _ in range(3):
+        breaker.answer_structured("q", "ctx")
+    assert breaker.state == OPEN
+    assert breaker.answer_structured("q", "ctx") == OFFLINE_MESSAGE
+
+
+def test_answer_structured_passes_through_a_normal_result_and_stays_closed():
+    breaker = CircuitBreaker(_FakeStructuredAnswerer(['{"answer": "x"}']))
+    assert breaker.answer_structured("q", "ctx") == '{"answer": "x"}'
+    assert breaker.state == CLOSED

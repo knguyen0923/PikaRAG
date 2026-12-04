@@ -42,11 +42,17 @@ class CircuitBreaker:
         return self._state
 
     def answer(self, question: str, context_block: str) -> str:
+        return self._guarded(lambda: self._wrapped.answer(question, context_block))
+
+    def answer_structured(self, question: str, context_block: str, feedback=None) -> str:
+        return self._guarded(lambda: self._wrapped.answer_structured(question, context_block, feedback=feedback))
+
+    def _guarded(self, call) -> str:
         effective_state = self.state
         if effective_state == OPEN:
             return OFFLINE_MESSAGE
 
-        result = self._wrapped.answer(question, context_block)
+        result = call()
 
         if result == OFFLINE_MESSAGE:
             if effective_state == HALF_OPEN:
