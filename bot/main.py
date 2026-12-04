@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 
 from bot.agentic import analyze_response_async
-from bot.commands.ask import GATE_MESSAGE, ask_response_async, format_ask_response
+from bot.commands.ask import GATE_MESSAGE, MAX_QUESTION_LENGTH, ask_response_async, format_ask_response
 from bot.commands.calc import calc_response, is_error_response
 from bot.commands.debug import format_debug_last
 from bot.conversation import ConversationHistory, should_respond, should_respond_to_mention, strip_bot_mention
@@ -572,7 +572,12 @@ def build_client(
                 )
             mention_kwargs = {"allowed_mentions": discord.AllowedMentions.none()} if guardrails else {}
             await message.reply(_truncate_for_reply(answer), **mention_kwargs)
-            if use_history and answer not in (OFFLINE_MESSAGE, MALFORMED_TOOL_CALL_MESSAGE, GATE_MESSAGE):
+            # With guardrails on, an over-long question is rejected unanswered; keep
+            # that hostile text out of the history the model sees on later turns.
+            rejected_too_long = guardrails and len(question) > MAX_QUESTION_LENGTH
+            if use_history and not rejected_too_long and answer not in (
+                OFFLINE_MESSAGE, MALFORMED_TOOL_CALL_MESSAGE, GATE_MESSAGE
+            ):
                 conversation_history.append(message.channel.id, "user", question)
                 conversation_history.append(message.channel.id, "assistant", answer)
         finally:

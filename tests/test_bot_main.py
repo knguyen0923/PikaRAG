@@ -2091,3 +2091,27 @@ def test_build_answerer_is_guarded_only_when_asked(monkeypatch):
 
     assert _build_answerer(guarded=True)._guarded is True
     assert _build_answerer()._guarded is False
+
+
+def _histories_seen_by_two_chat_turns(monkeypatch, first_text, **build_kwargs):
+    monkeypatch.setenv("CONVERSATION_CHANNEL_IDS", "100")
+    seen = []
+
+    async def _fake_analyze_response_async(*args, **kwargs):
+        seen.append(list(kwargs.get("history") or []))
+        return "a conversational answer"
+
+    monkeypatch.setattr("bot.main.analyze_response_async", _fake_analyze_response_async)
+    client, _tree = build_client(**build_kwargs)
+    asyncio.run(client.on_message(_FakeConversationMessage(channel_id=100, content=first_text)))
+    asyncio.run(client.on_message(_FakeConversationMessage(channel_id=100, content="hello")))
+    return seen[1]
+
+
+def test_too_long_chat_question_is_not_stored_in_history_when_guardrails_are_on(monkeypatch):
+    assert _histories_seen_by_two_chat_turns(monkeypatch, "x" * 501, guardrails=True) == []
+
+
+def test_long_chat_question_is_still_stored_in_history_without_guardrails(monkeypatch):
+    history = _histories_seen_by_two_chat_turns(monkeypatch, "x" * 501)
+    assert any("x" * 501 in turn["content"] for turn in history)
