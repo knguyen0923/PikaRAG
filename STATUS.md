@@ -131,7 +131,7 @@ implementation plan in `docs/superpowers/plans/2026-12-03-phase-*.md` but
 
 **In progress (branch `feat/guardrails`, unmerged, unpushed):** Phase 2 Tasks 2.1–2.3 (adversarial harness) and 2.5–2.7 (`rag/guardrails.py`, `bot/tool_guard.py`, review fixes in 568de6e) done, 775+ tests; 2.4 live baseline running locally. 2.8–2.10 (wiring, `GUARDRAILS` flag, docs) implemented + reviewed (fix 644e6be), 805 tests; next 2.11 live "after" run and 2.12 wrap-up. Phases 3–5 follow, Ken-only steps collected at the end.
 
-**Also in progress:** Phase 3 code (branch `feat/bedrock`, stacked on `feat/guardrails`) — Tasks 1–3 done (boto3 pinned, Answerer protocols, spend ledger; 819 tests), Tasks 4–5 done (`rag/bedrock.py`, capped fallback, off by default; review fixes d3b1839, 883 tests), Tasks 6–7 (eval harness flags, `eval/compare_models.py`) done, 883 tests; final branch review in progress; Task 8 (paid AWS runs) is Ken's; Task 8 live paid runs are Ken's.
+**Also in progress:** Phase 3 code (branch `feat/bedrock`, stacked on `feat/guardrails`) — Tasks 1–3 done (boto3 pinned, Answerer protocols, spend ledger; 819 tests), Tasks 4–5 done (`rag/bedrock.py`, capped fallback, off by default; review fixes d3b1839, 883 tests), Tasks 6–7 done and final-reviewed (fix wave ca43c1d, 897 tests); Task 8 (paid AWS runs) is Ken's, Task 9 (record/merge) pending. Phase 4 (MCP server) started on `feat/mcp-server`, Tasks 0–3 in progress; Task 8 live paid runs are Ken's.
 
 **Not completed yet:**
 - **Phase 2** prompt-injection guardrails + adversarial eval (12 tasks) — do
@@ -195,7 +195,7 @@ git status                   # anything in flight
 pytest -q                    # confirm the suite still passes
 ```
 
-<!-- STATUS_COMMIT: 4e5260e -->
+<!-- STATUS_COMMIT: ca43c1d -->
 <!-- This HTML comment is machine-read by a Stop hook (.claude/settings.json)
      that nags to refresh this file whenever HEAD moves past this hash.
      Update it to the current `git rev-parse --short HEAD` every time you
