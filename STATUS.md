@@ -13,6 +13,8 @@ which is more specific than this snapshot.
 
 ## Current state
 
+**`GUARDRAILS=1` is enabled in production since 2026-12-04** (rollback: delete the line from `/opt/pikarag/.env` and restart).
+
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
@@ -145,8 +147,7 @@ built. Measured results for every phase are in `TAKEAWAYS.md`.
 - ~~Deploy `main` to Oracle~~ done 2026-12-04 (server at `8282d5b`, `/ping` verified; all new flags off).
 - ~~Register the MCP server~~ done 2026-12-04; all three tools verified from Claude Code (Phase 4 complete).
 - Optional Bedrock/Haiku runs for Phase 3 (~$0.03; needs AWS setup).
-- Server housekeeping: Message Content Intent / `MENTION_CHANNEL_IDS`
-  unverified; unused `anthropic` package and stale `.env` mention.
+- ~~Server housekeeping~~ done 2026-12-04: `anthropic` package and stale `.env` comment removed; `MENTION_CHANNEL_IDS` set; Message Content Intent working (bot connects with it requested).
 - Flag decisions: `GUARDRAILS` (gate 4 met over 6 reps: -1.5 golden
   questions vs <= 2 allowed), `STRUCTURED_ASK` (raise `LLM_TIMEOUT` to ~60
   first), `ANALYZE_ENGINE=langgraph` (not worth it), `BEDROCK_FALLBACK`.

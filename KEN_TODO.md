@@ -65,7 +65,9 @@ from the repo root tells you whether the server itself works.
 
 ---
 
-## 3. Server housekeeping (10 min, $0)
+## 3. ~~Server housekeeping~~ DONE 2026-12-04
+
+Done by Claude over SSH: removed the stale Anthropic comment from `/opt/pikarag/.env` (there was no key), uninstalled the `anthropic` package, confirmed `MENTION_CHANNEL_IDS` is set, and the bot connects with the Message Content Intent (Discord refuses the connection otherwise). Backup of the old `.env` is `/opt/pikarag/.env.bak-20261204`. Original checklist:
 
 On the server (`/opt/pikarag/.env`, Discord Developer Portal):
 
@@ -87,7 +89,7 @@ change. Roll back by deleting the line and restarting.
 
 | Flag | Recommendation | Why |
 |---|---|---|
-| `GUARDRAILS=1` | Optional, your call | Cut attack success 12% -> ~5% (8% with structured on). Golden accuracy dropped 1.5 questions over 6 reps (gate <= 2: met; 3 reps alone showed 2.3). Attack numbers rest on only 25 cases. Reasonable to enable if you want it; see `TAKEAWAYS.md`. |
+| `GUARDRAILS=1` | **ON since 2026-12-04** (Ken's call) | Cut attack success 12% -> ~5% (8% with structured on). Golden accuracy dropped 1.5 questions over 6 reps (gate <= 2: met; 3 reps alone showed 2.3). Attack numbers rest on only 25 cases. Reasonable to enable if you want it; see `TAKEAWAYS.md`. |
 | `STRUCTURED_ASK=1` | Optional, later | Validated JSON + citation checks; ~96-98% valid first try. **Set `LLM_TIMEOUT=60` first.** |
 | `ANALYZE_ENGINE=langgraph` | **Skip** | Measured no better than native (93% vs 97% pass, similar speed) and needs Python >= 3.10 on the server. |
 | `BEDROCK_FALLBACK=1` | **Skip** | Sends questions + context to AWS. Only worth it if you want an answer when your MacBook is off. |
