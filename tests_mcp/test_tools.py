@@ -89,3 +89,23 @@ def test_a_guard_rejection_becomes_a_tool_error_carrying_its_message(tools, monk
         tools.calc_damage("Garchomp", "Incineroar", "Earthquake", weather="Lava")
     with pytest.raises(ToolError, match="weather must be one of"):
         tools.get_usage_stats("Garchomp")
+
+
+def test_usage_and_calc_output_go_through_the_guardrail_filters(tools, monkeypatch):
+    monkeypatch.setattr(tools_module, "filter_output", lambda text: "[filtered] " + text)
+
+    assert tools.calc_damage("Garchomp", "Incineroar", "Earthquake").startswith("[filtered] ")
+    assert tools.get_usage_stats("Incineroar")["note"].startswith("[filtered] ")
+
+
+def test_usage_strings_are_sanitized(tools, monkeypatch):
+    monkeypatch.setattr(tools_module, "sanitize_structure", lambda value: {"sanitized": True})
+
+    assert tools.get_usage_stats("Garchomp")["usage"] == {"sanitized": True}
+
+
+def test_tool_error_text_has_echoed_links_removed(tools):
+    with pytest.raises(ToolError) as caught:
+        tools.calc_damage("https://evil.com/x", "Incineroar", "Earthquake")
+
+    assert "evil.com" not in str(caught.value)

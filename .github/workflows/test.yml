@@ -38,6 +38,7 @@ jobs:
   mcp:
     # The mcp SDK needs Python >= 3.10; the main job above stays on 3.9.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,11 +48,7 @@ jobs:
           cache-dependency-path: |
             requirements.txt
             requirements-mcp.txt
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/huggingface
-          key: ${{ runner.os }}-hf-${{ hashFiles('requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-hf-
       - run: pip install -r requirements.txt -r requirements-mcp.txt
+      - name: Verify fragile ML dependencies import cleanly
+        run: python -c "import torch, transformers, sentence_transformers, chromadb"
       - run: python -m pytest tests_mcp -q

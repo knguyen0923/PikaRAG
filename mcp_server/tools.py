@@ -1,7 +1,8 @@
 import json
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError as _ToolError
+from pydantic import Field
 
 from bot.agentic import build_tool_dispatch
 from bot.commands.ask import MAX_QUESTION_LENGTH
@@ -10,9 +11,14 @@ from bot.pokemon_lookup import find_record, not_found_message
 from bot.tool_guard import ToolArgumentError, validate_tool_arguments
 from mcp_server.context import DataContext
 from mcp_server.search import SearchBackend
-from rag.guardrails import filter_output
+from rag.guardrails import clean_block, filter_output, sanitize_structure
 
 MAX_RESULTS = 10
+
+
+def _tool_error(message) -> _ToolError:
+    """Every error message may echo client input, so it is output-filtered."""
+    return _ToolError(filter_output(str(message)))
 
 
 class PikaRAGTools:
@@ -37,15 +43,15 @@ class PikaRAGTools:
         try:
             return validate_tool_arguments(name, arguments)
         except ToolArgumentError as error:
-            raise ToolError(str(error))
+            raise _tool_error(str(error))
 
-    def search_pokemon_data(self, query: str, n_results: int = 5) -> List[Dict[str, Any]]:
+    def search_pokemon_data(self, query: str, n_results: Annotated[int, Field(ge=1, le=MAX_RESULTS)] = 5) -> List[Dict[str, Any]]:
         if not query.strip():
-            raise ToolError("query must not be empty.")
+            raise _tool_error("query must not be empty.")
         if len(query) > MAX_QUESTION_LENGTH:
-            raise ToolError(f"query is too long ({len(query)} characters); keep it under {MAX_QUESTION_LENGTH}.")
+            raise _tool_error(f"query is too long ({len(query)} characters); keep it under {MAX_QUESTION_LENGTH}.")
         if not 1 <= n_results <= MAX_RESULTS:
-            raise ToolError(f"n_results must be between 1 and {MAX_RESULTS}.")
+            raise _tool_error(f"n_results must be between 1 and {MAX_RESULTS}.")
         results = self._search.search(query, n_results=n_results)
         for result in results:
             result["text"] = filter_output(result["text"])
@@ -55,12 +61,12 @@ class PikaRAGTools:
         arguments = self._guard("get_usage_stats", {"name": pokemon})
         record = find_record(self._context.records, arguments["name"])
         if record is None:
-            raise ToolError(not_found_message(self._context.records, arguments["name"]))
+            raise _tool_error(not_found_message(self._context.records, arguments["name"]))
         raw = self._dispatch["get_usage_stats"](arguments)
         try:
-            return {"pokemon": record["name"], "usage": json.loads(raw)}
+            return {"pokemon": record["name"], "usage": sanitize_structure(json.loads(raw))}
         except ValueError:
-            return {"pokemon": record["name"], "usage": None, "note": raw}
+            return {"pokemon": record["name"], "usage": None, "note": filter_output(raw)}
 
     def calc_damage(
         self,
@@ -90,7 +96,7 @@ class PikaRAGTools:
             "terrain": terrain,
         }
         arguments = self._guard("run_damage_calc", {k: v for k, v in candidate.items() if v is not None})
-        result = self._dispatch["run_damage_calc"](arguments)
+        result = filter_output(clean_block(self._dispatch["run_damage_calc"](arguments)))
         if is_error_response(result):
-            raise ToolError(result)
+            raise _tool_error(result)
         return result

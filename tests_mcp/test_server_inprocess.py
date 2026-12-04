@@ -51,3 +51,14 @@ def test_a_failing_call_is_reported_as_an_error_with_a_readable_message(context,
 
     assert result.is_error
     assert "Garchomp" in result.content[0].text  # the "Did you mean" suggestion survives
+
+
+def test_n_results_is_bounded_in_the_tool_schema(context, fake_search):
+    async def go():
+        async with Client(_server(context, fake_search)) as client:
+            return (await client.list_tools()).tools
+
+    search = next(tool for tool in _run(go()) if tool.name == "search_pokemon_data")
+    schema = search.input_schema["properties"]["n_results"]
+
+    assert schema["minimum"] == 1 and schema["maximum"] == 10

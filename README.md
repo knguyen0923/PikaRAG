@@ -104,6 +104,9 @@ Example session (real output of `scripts/mcp_smoke_client.py`):
       [Gyarados-stats] Gyarados is a Water/Flying-type Pokemon with base stats HP 95, Attack 125, Defense 79, Sp.
       [Gyarados-moveset] Gyarados's legal moveset includes: Aqua Tail, Attract, Avalanche, Bind, Bite, Blizzard, Bo
 
+The first search needs network to download the embedding model unless
+`HF_HUB_OFFLINE=1` is set with the model already cached.
+
 The first `search_pokemon_data` call waits for an in-memory index to finish
 building (started in the background at launch); the other two tools answer
 immediately. Tests: `.venv-mcp/bin/python -m pytest tests_mcp -q`.

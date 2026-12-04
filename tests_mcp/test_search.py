@@ -1,6 +1,7 @@
 import threading
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from mcp_server.search import SearchBackend
 
@@ -57,13 +58,15 @@ def test_the_index_is_built_once_even_under_concurrent_first_use():
     factory = _CountingFactory()
     backend = SearchBackend(_RECORDS, [], index_factory=factory)
 
-    threads = [threading.Thread(target=backend.search, args=("Garchomp",)) for _ in range(6)]
+    hits = []
+    threads = [threading.Thread(target=lambda: hits.append(backend.search("Garchomp"))) for _ in range(6)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
 
     assert factory.calls == 1
+    assert len(hits) == 6 and all(hit for hit in hits)
 
 
 def test_warm_builds_in_the_background_and_search_reuses_it():
@@ -81,7 +84,7 @@ def test_a_failed_build_is_remembered_and_not_retried_on_every_call():
     backend = SearchBackend(_RECORDS, [], index_factory=factory)
 
     for _ in range(3):
-        with pytest.raises(RuntimeError, match="model download failed"):
+        with pytest.raises(ToolError, match="model download failed.*restart"):
             backend.search("Garchomp")
 
     assert factory.calls == 1
