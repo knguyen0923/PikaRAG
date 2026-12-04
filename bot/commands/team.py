@@ -7,23 +7,27 @@ from bot.pokepaste import parse_pokepaste, PokepasteParseError
 from bot.team_store import get_team, merge_scout, store_team
 from damage_calc.data.natures import get_nature_modifiers
 from damage_calc.data.type_chart import ALL_TYPES
+from rag.guardrails import sanitize_field
 
 _SIDE_LABELS = {"mine": "Your team", "opponent": "Opponent's team"}
 _POSSESSIVE_LABELS = {"mine": "your", "opponent": "the opponent's"}
 
 
+def _identity(value):
+    return value
+
+
 def format_team_block(team: list, label: str, sanitize: bool = False) -> str:
-    # `sanitize` is accepted so team_context can forward it; the sanitizing
-    # behavior itself lands with the guardrails work (Task 2.8).
     if not team:
         return ""
+    clean = sanitize_field if sanitize else _identity
     lines = [f"{label}:"]
     for member in team:
-        item = f" @ {member['item']}" if member["item"] else ""
-        ability = f" ({member['ability']})" if member["ability"] else ""
-        tera = f" -- Tera {member['tera_type']}" if member["tera_type"] else ""
-        moves = ", ".join(member["moves"]) if member["moves"] else "no known moves"
-        lines.append(f"- {member['species']}{item}{ability}{tera} -- {member['nature']} -- {moves}")
+        item = f" @ {clean(member['item'])}" if member["item"] else ""
+        ability = f" ({clean(member['ability'])})" if member["ability"] else ""
+        tera = f" -- Tera {clean(member['tera_type'])}" if member["tera_type"] else ""
+        moves = ", ".join(clean(m) for m in member["moves"]) if member["moves"] else "no known moves"
+        lines.append(f"- {clean(member['species'])}{item}{ability}{tera} -- {clean(member['nature'])} -- {moves}")
     return "\n".join(lines)
 
 
