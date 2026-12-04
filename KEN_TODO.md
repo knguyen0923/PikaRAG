@@ -39,7 +39,9 @@ because `RESUME.md` also says production is read-only for Claude.
 
 ---
 
-## 2. Register the MCP server in Claude Code (5 min, $0)
+## 2. ~~Register the MCP server in Claude Code~~ DONE 2026-12-04 (verified from Claude Code)
+
+Kept for reference:
 
 Phase 4 is only "done" once this works from Claude Code.
 
@@ -133,7 +135,6 @@ Do not set `BEDROCK_FALLBACK` on the server as part of this.
 
 ## Quick order if you only have 30 minutes
 
-1. Register MCP (section 2).
-2. Housekeeping (section 3).
+1. Housekeeping (section 3).
 
 Skip sections 4-5 unless you have a reason.

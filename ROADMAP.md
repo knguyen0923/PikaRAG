@@ -125,7 +125,7 @@
 - [x] Tests: each tool function directly, plus one end-to-end test through an in-process MCP client session.
 - [x] README section on how to register the server with Claude Code, plus an example session.
 
-**Status:** code, tests and CI job done. Ken still needs to register it and confirm from Claude Code (`KEN_TODO.md`).
+**Status:** DONE 2026-12-04. Registered at user scope and all three tools confirmed working from Claude Code.
 
 **Done when:** all three tools work from Claude Code locally and the tests are in CI.
 

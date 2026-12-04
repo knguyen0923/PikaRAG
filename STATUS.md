@@ -143,7 +143,7 @@ built. Measured results for every phase are in `TAKEAWAYS.md`.
 
 **Open, all Ken's** (exact commands in `KEN_TODO.md`):
 - ~~Deploy `main` to Oracle~~ done 2026-12-04 (server at `8282d5b`, `/ping` verified; all new flags off).
-- Register the MCP server in Claude Code (Phase 4 is done only when it works there).
+- ~~Register the MCP server~~ done 2026-12-04; all three tools verified from Claude Code (Phase 4 complete).
 - Optional Bedrock/Haiku runs for Phase 3 (~$0.03; needs AWS setup).
 - Server housekeeping: Message Content Intent / `MENTION_CHANNEL_IDS`
   unverified; unused `anthropic` package and stale `.env` mention.
