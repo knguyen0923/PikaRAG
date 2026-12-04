@@ -35,13 +35,14 @@ def collect_undocumented_pins(paths: list) -> list[str]:
     return undocumented
 
 
-def main() -> int:
-    missing = [path for path in (REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH) if not path.exists()]
+def main(extra_paths=None) -> int:
+    paths = [REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH] + [Path(p) for p in (extra_paths or [])]
+    missing = [path for path in paths if not path.exists()]
     if missing:
         for path in missing:
             print(f"Requirements file not found: {path}", file=sys.stderr)
         return 1
-    undocumented = collect_undocumented_pins([REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH])
+    undocumented = collect_undocumented_pins(paths)
     if undocumented:
         print("Pinned dependencies missing an explanatory comment:", file=sys.stderr)
         for dep in undocumented:
@@ -56,4 +57,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

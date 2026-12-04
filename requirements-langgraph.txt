@@ -1,0 +1,5 @@
+# Optional, Python >= 3.10 ONLY (LangGraph 1.x requires it; the project's main
+# CI and .venv are 3.9, so this must never be merged into requirements.txt).
+# Used by bot/analyze_graph.py behind ANALYZE_ENGINE=langgraph. Exact pin so
+# pip on 3.9 errors out instead of resolving a legacy 0.x release.
+langgraph==1.2.25
