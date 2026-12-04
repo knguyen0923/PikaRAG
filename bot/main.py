@@ -39,6 +39,7 @@ from rag.answer import MALFORMED_TOOL_CALL_MESSAGE, OFFLINE_MESSAGE, OllamaAnswe
 from rag.bm25 import BM25Index
 from rag.circuit_breaker import CircuitBreaker
 from rag.embed import SentenceTransformerEmbedder
+from rag.fallback import maybe_wrap_with_bedrock
 from rag.observability import get_last_ask_log, get_log_summary, log_ask
 from rag.store import ChromaIndex
 
@@ -196,6 +197,7 @@ def build_client(
             models=health["models"],
             configured_model=raw_answerer.model,
             breaker_state=answerer.state,
+            fallback_note=getattr(answerer, "fallback_note", lambda: None)(),
         )
         await interaction.followup.send(embed=_embed("llmstatus", formatted), ephemeral=True)
 
@@ -662,7 +664,7 @@ def main() -> None:
     raw_answerer = _build_answerer(guarded=guardrails)
     client, _tree = build_client(
         index=_build_real_index(records, items),
-        answerer=CircuitBreaker(raw_answerer),
+        answerer=maybe_wrap_with_bedrock(CircuitBreaker(raw_answerer), os.environ),
         raw_answerer=raw_answerer,
         records=records,
         moves=_load_moves(),

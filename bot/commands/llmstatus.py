@@ -1,4 +1,8 @@
-def format_llmstatus(up: bool, models: list, configured_model: str, breaker_state: str) -> str:
+from typing import Optional
+
+
+def format_llmstatus(up: bool, models: list, configured_model: str, breaker_state: str,
+                     fallback_note: Optional[str] = None) -> str:
     """Pure formatter for the /llmstatus admin command's embed body.
 
     up/models come from rag.answer.OllamaAnswerer.check_health();
@@ -17,4 +21,5 @@ def format_llmstatus(up: bool, models: list, configured_model: str, breaker_stat
         status_line = "\U0001F534 Offline"
         model_line = f"**Configured model:** {configured_model}\n"
 
-    return f"**LLM status:** {status_line}\n{model_line}**Circuit breaker:** {breaker_state}"
+    text = f"**LLM status:** {status_line}\n{model_line}**Circuit breaker:** {breaker_state}"
+    return f"{text}\n{fallback_note}" if fallback_note else text

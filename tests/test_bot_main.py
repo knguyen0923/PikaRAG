@@ -2115,3 +2115,50 @@ def test_too_long_chat_question_is_not_stored_in_history_when_guardrails_are_on(
 def test_long_chat_question_is_still_stored_in_history_without_guardrails(monkeypatch):
     history = _histories_seen_by_two_chat_turns(monkeypatch, "x" * 501)
     assert any("x" * 501 in turn["content"] for turn in history)
+
+
+def test_llmstatus_command_shows_the_fallback_note_when_the_answerer_has_one():
+    class _FakeRawAnswerer:
+        model = "llama3.2:3b"
+
+        def check_health(self):
+            return {"up": True, "models": ["llama3.2:3b"]}
+
+    class _FakeFallbackRouter:
+        state = "closed"
+
+        def fallback_note(self):
+            return "Bedrock fallback: m -- $0.00 of $5.00 used this month"
+
+    _client, tree = build_client(answerer=_FakeFallbackRouter(), raw_answerer=_FakeRawAnswerer())
+    command = tree.get_command("llmstatus")
+    interaction = MagicMock()
+    interaction.user.id = 1
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+
+    asyncio.run(command.callback(interaction))
+
+    assert "Bedrock fallback: m -- $0.00 of $5.00 used this month" in _extract_text(interaction.followup.send)
+
+
+def test_llmstatus_command_has_no_fallback_line_for_a_plain_answerer():
+    class _FakeRawAnswerer:
+        model = "llama3.2:3b"
+
+        def check_health(self):
+            return {"up": True, "models": ["llama3.2:3b"]}
+
+    class _FakeBreaker:
+        state = "closed"
+
+    _client, tree = build_client(answerer=_FakeBreaker(), raw_answerer=_FakeRawAnswerer())
+    command = tree.get_command("llmstatus")
+    interaction = MagicMock()
+    interaction.user.id = 1
+    interaction.response.defer = AsyncMock()
+    interaction.followup.send = AsyncMock()
+
+    asyncio.run(command.callback(interaction))
+
+    assert "Bedrock" not in _extract_text(interaction.followup.send)

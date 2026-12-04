@@ -247,3 +247,53 @@ deploying the code does not change behavior. To enable: add `GUARDRAILS=1` to
 normal `/ask`, `/analyze`, and a chat message. **Rollback:** remove the line
 and restart -- no code revert needed. Caveat: these defenses reduce but do not
 eliminate prompt injection; treat the bot's output as untrusted text.
+
+### Bedrock fallback (opt-in, Ken only) (`BEDROCK_FALLBACK`)
+
+What it does: when the local Ollama LLM is unreachable (its circuit breaker
+reports offline), `/ask` is answered by Claude on Amazon Bedrock instead of
+the offline message. It is **off by default**; with `BEDROCK_FALLBACK` unset
+the bot behaves exactly as before and never imports boto3. It covers `/ask`
+only -- `/analyze`, chat and mention Q&A use tool-calling on Ollama and are
+not routed to Bedrock. With `GUARDRAILS=1` the fallback's replies go through
+the same output filtering and the guard rule is added to its system prompt.
+
+**Data leaves the box.** With the fallback on, the user's question, the
+retrieved chunks and the user's stored team context are sent to AWS. Decide
+that before enabling it.
+
+Settings (all required, see `.env.example`): `BEDROCK_FALLBACK=1`,
+`BEDROCK_MODEL_ID`, `BEDROCK_REGION`, `BEDROCK_PRICE_IN_PER_MTOK`,
+`BEDROCK_PRICE_OUT_PER_MTOK`, `BEDROCK_MONTHLY_CAP_USD`; optional
+`BEDROCK_STRUCTURED_MODE` (`tool` or `prompt`). If any is missing the bot logs
+why and runs without the fallback. A hard monthly cap is enforced before every
+call using the ledger in `data/spend.db`; once reached, `/ask` returns the
+normal offline message. Also set an AWS Budgets alert as an independent
+backstop.
+
+Least-privilege IAM policy template (placeholders only; **verify against the
+current AWS IAM / Bedrock docs** before use):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "bedrock:InvokeModel",
+    "Resource": "arn:aws:bedrock:<REGION>::foundation-model/<MODEL_ID>"
+  }]
+}
+```
+
+If the model ID is a cross-region inference profile, also allow that
+profile's `inference-profile` ARN and the underlying foundation-model ARNs.
+
+Credentials: either `~/.aws/credentials` for the `pikarag` user, or `AWS_*`
+variables in the systemd `EnvironmentFile`. Creating and installing them is
+Ken's step, never Claude's.
+
+Latency caveat: while the Ollama breaker is still CLOSED, each failing request
+waits the full `LLM_TIMEOUT` before falling through to Bedrock (up to 3 times);
+once the breaker opens, fallback is immediate.
+
+**Rollback:** unset `BEDROCK_FALLBACK` and restart the bot.
