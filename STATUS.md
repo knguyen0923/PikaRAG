@@ -16,7 +16,7 @@ which is more specific than this snapshot.
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
-metered API anywhere in the system. 704/704 tests passing locally, **CI currently red on `main`** (see below)
+metered API anywhere in the system. 704/704 tests passing, CI green
 (lint + coverage + pinned-dep checks). Data current for Regulation M-C
 (345 legal Pokémon, 197 items).
 
@@ -124,28 +124,35 @@ One line each — see the plan/spec doc for implementation detail, or
 
 ## What's left
 
-`ROADMAP.md` (added 2026-12-03) now holds the forward plan: Phases 0–5
-(loose ends, structured output + citation validation, prompt-injection
-guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
-Phase 0 and Phase 1 are done (2026-12-03). Phase 1's code is on branch
-`feat/structured-ask` (merged to `main` locally once reviewed — check
-`git branch --merged main`); **nothing is pushed or deployed**, and
-`STRUCTURED_ASK` is **off** until Ken enables it. Phase 2 (prompt-injection
-guardrails) is next — ask Ken before starting it. Measured results
-(2026-12-03, local `qwen3.5:9b`, 52-question golden set, two live runs):
-first-attempt valid 98.1% / 96.2%, 98.1% / 100% after one retry, fallback
-1.9% / 0%, answers 45/52 both runs vs. a 41/52 unstructured baseline — but
-the baseline ran with default thinking (7 of its 11 failures were empty
-replies) and structured runs use `think=off`, so the accuracy and speed gain
-is mostly that setting. Details in `TAKEAWAYS.md`.
+`ROADMAP.md` holds the forward plan. Phases 0 and 1 are done and on `main`
+(CI green at `6b1efdf`, 704 tests). Phases 2–5 each have a written
+implementation plan in `docs/superpowers/plans/2026-12-03-phase-*.md` but
+**no code has been started**. Ask Ken before starting each phase.
 
-**CI status (2026-12-03):** `main` was pushed at `cf86b7f` (Phase 1 merge);
-the CI run failed in 5s *before running any project code* — `ubuntu-latest`
-now resolves to Ubuntu 26.04, which has no Python 3.9 build for
-`actions/setup-python` (CI must stay on 3.9). Fix is committed locally as
-`a423439` (pin `runs-on: ubuntu-24.04`) but **not yet pushed**; waiting on
-Ken's go-ahead. Until a run on that fix is green, Phase 1 is untested on CI
-(unknown: whether the fresh `torch`/`requirements.txt` install works there).
+**Not completed yet:**
+- **Phase 2** prompt-injection guardrails + adversarial eval (12 tasks) — do
+  first; Phases 3 and 4 consume its interfaces (`bot/tool_guard.py`,
+  `rag/guardrails.py`, `scripts/run_eval.py --adversarial`).
+- **Phase 3** Bedrock comparison (9 tasks) — needs Ken's AWS setup; est.
+  $1–3; the fallback is opt-in because it sends data to AWS.
+- **Phase 4** MCP server (8 tasks) — needs a separate Python 3.11 venv and
+  CI job (the `mcp` SDK requires >= 3.10; main CI stays on 3.9).
+- **Phase 5** pick ONE: LangGraph (recommended, also needs >= 3.10) or
+  Databricks (Ken's call).
+- **Phase 1 rollout (Ken):** deploy to Oracle with `STRUCTURED_ASK` off;
+  later enable it; raise `LLM_TIMEOUT` (~60) first; nothing is deployed.
+- **Server housekeeping (Ken):** Discord Message Content Intent and
+  `MENTION_CHANNEL_IDS` unverified; unused `anthropic` package in the
+  server venv and a stale mention in its `.env`.
+- **Unmeasured:** an unstructured baseline with `think=off`, so Phase 1's
+  accuracy/speed gain isn't separated from the thinking setting.
+- Plans for Phases 3–5 were checked for structure and consistency, not
+  line-by-line; their prototype results are the writers' own, unreproduced.
+
+**CI status (2026-12-03):** the first run after the Phase 1 push failed in 5s
+because `ubuntu-latest` moved to Ubuntu 26.04 (no Python 3.9 build for
+`actions/setup-python`). Fixed by pinning `runs-on: ubuntu-24.04`; run on
+`6b1efdf` is green (704 passed, 97% coverage).
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the

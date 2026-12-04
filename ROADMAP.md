@@ -56,6 +56,8 @@
 
 ## Phase 2 — Prompt-injection guardrails + adversarial eval (2–3 evenings)
 
+**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-2-prompt-injection-guardrails.md`
+
 **Goal:** Measure attack success rate before and after layered defenses.
 
 **Posting lines covered:** guardrail patterns so AI output can't expose restricted data · prompt-injection defense.
@@ -81,6 +83,8 @@
 
 ## Phase 3 — Claude on Amazon Bedrock: model comparison + fallback (one weekend, a few dollars)
 
+**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-3-bedrock-comparison.md`
+
 **Goal:** Compare local Qwen against Claude Haiku on Bedrock over repeated eval runs, and optionally use Bedrock as a capped fallback when Ollama is unreachable.
 
 **Posting lines covered:** Claude through Amazon Bedrock · repeated evaluations and model/prompt comparisons · retries, fallbacks and error handling.
@@ -101,6 +105,8 @@
 
 ## Phase 4 — MCP server (1–2 evenings)
 
+**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-4-mcp-server.md`
+
 **Goal:** Expose PikaRAG's retrieval, usage stats and damage calc as read-only MCP tools usable from Claude Code / Claude Desktop.
 
 **Posting lines covered:** MCP servers and agent-facing APIs.
@@ -119,6 +125,8 @@
 **Done when:** all three tools work from Claude Code locally and the tests are in CI.
 
 ## Phase 5 (optional) — pick ONE
+
+**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-5-langgraph-or-databricks.md`
 
 - [ ] **LangGraph:** reimplement `/analyze`'s loop as a LangGraph graph (retrieve → tool call → answer → validate, with retry edges) behind a flag. Run the same evals on both and write up the trade-off against the hand-rolled loop in `TAKEAWAYS.md`.
 - [ ] **Databricks:** load `pipeline/` output into Delta tables on Databricks' free tier (check current terms first). Add Spark SQL data-quality checks (e.g. every indexed Pokémon exists in the legal-list table) and a usage-trend query across regulation changes.

@@ -5,21 +5,18 @@ or right before a compaction) so work can pick back up without losing the
 thread. If this says "nothing in progress," there's no live handoff — just
 use `STATUS.md`.
 
-**Nothing in progress.** Phase 0 and Phase 1 of `PHASEPLAN.md` are finished
-(2026-12-03) and merged to `main` locally. Phase 2 has not been started —
-check in with Ken first.
+**Nothing in progress.** Phases 0 and 1 are done, on `main`, pushed, CI green.
+Phase plans for 2–5 are written (`docs/superpowers/plans/2026-12-03-phase-*.md`)
+and committed; no Phase 2–5 code exists. **Start of next session:** read
+`STATUS.md` "Not completed yet", then ask Ken which phase to start (the
+recommendation is Phase 2 first, because 3 and 4 depend on it). Execute with
+superpowers:subagent-driven-development on a new branch; Phase 2's Task 2.4
+baseline must be measured before any defense code merges.
 
-Waiting on Ken (none of these are Claude's to do):
-- `git push origin main` (nothing has been pushed; `main` is well ahead of origin)
-- deploy with `STRUCTURED_ASK` still off, then separately enable it
-  (see `docs/DEPLOYMENT.md`; consider raising `LLM_TIMEOUT` first)
-- confirm Discord Message Content Intent and `MENTION_CHANNEL_IDS` on the server
-- remove the unused `anthropic` package from `/opt/pikarag/.venv` and the
-  anthropic mention in `/opt/pikarag/.env`
-
-Measured results are in `TAKEAWAYS.md`; raw per-question outputs are in
-`data/eval/results/` (git-ignored, local only). Whole-branch review findings
-were triaged: 3 fixed, 1 documented, 4 judged intended/refuted.
+Ken-only items (never Claude): deploy/restart/`.env` on Oracle, AWS account
+and credentials (Phase 3), Databricks account (Phase 5 option B), `claude mcp
+add` registration (Phase 4). Measured Phase 1 results: `TAKEAWAYS.md`; raw eval
+JSON is in `data/eval/results/` (git-ignored, local only).
 
 ## Session-standing preferences (apply going forward, not just this session)
 
