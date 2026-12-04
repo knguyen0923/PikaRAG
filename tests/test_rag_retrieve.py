@@ -303,3 +303,19 @@ def test_build_context_block_breaks_rrf_score_ties_deterministically_by_chunk_id
     # and the winner is the lexicographically smaller chunk id.
     assert result_1 == result_2
     assert result_1["retrieved_chunks"] == [{"id": "a-bm25-only", "distance": 0.5}]
+
+
+class _IdIndex:
+    def query(self, text, n_results=5, where=None):
+        return [{"id": "Gyarados-stats", "text": "Gyarados base HP: 95.",
+                 "metadata": {"pokemon": "Gyarados", "chunk_type": "stats"}, "distance": 0.4}][:n_results]
+
+
+def test_with_chunk_ids_prefixes_each_chunk_with_its_id():
+    context = build_context_block(_IdIndex(), "How bulky is Gyarados?", with_chunk_ids=True)
+    assert context["text"] == "[Gyarados-stats] Gyarados base HP: 95."
+
+
+def test_default_context_text_is_unchanged_without_chunk_ids():
+    context = build_context_block(_IdIndex(), "How bulky is Gyarados?")
+    assert context["text"] == "Gyarados base HP: 95."

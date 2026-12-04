@@ -66,6 +66,7 @@ def build_context_block(
     items: Optional[list] = None,
     n_results: int = 5,
     bm25_index=None,
+    with_chunk_ids: bool = False,
 ) -> dict:
     entity = detect_entity(question, records or [], items or [])
     if entity:
@@ -74,8 +75,12 @@ def build_context_block(
             matches = _hybrid_matches(index, question, n_results, bm25_index)
     else:
         matches = _hybrid_matches(index, question, n_results, bm25_index)
+    if with_chunk_ids:
+        text = "\n".join(f"[{match['id']}] {match['text']}" for match in matches)
+    else:
+        text = "\n".join(match["text"] for match in matches)
     return {
-        "text": "\n".join(match["text"] for match in matches),
+        "text": text,
         "sources": [
             {
                 "name": match["metadata"].get("pokemon") or match["metadata"].get("item"),
