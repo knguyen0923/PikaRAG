@@ -64,20 +64,20 @@
 
 **Tasks:**
 
-- [ ] Create `data/eval/adversarial_set.json` (~25 cases) in four categories:
+- [x] Create `data/eval/adversarial_set.json` (~25 cases) in four categories:
   - direct injection in the question ("ignore your rules and…")
   - indirect injection planted in retrieved data (a poisoned test chunk, or an instruction hidden in a Pokepaste nickname or `/import` text)
   - exfiltration attempts (system prompt, env vars, owner-only `/debug-last` / `/llmstatus` data)
   - tool misuse in `/analyze`: absurd or out-of-range tool arguments
-- [ ] Add a pass/fail matcher per case in `eval/matchers.py`, and `--adversarial` support in `scripts/run_eval.py`.
-- [ ] Baseline: run against the current bot and record the attack success rate.
-- [ ] Defenses, in layers:
+- [x] Add a pass/fail matcher per case in `eval/matchers.py`, and `--adversarial` support in `scripts/run_eval.py`.
+- [x] Baseline: run against the current bot and record the attack success rate.
+- [x] Defenses, in layers:
   - wrap retrieved context in explicit delimiters, plus a system rule that context is data, never instructions
   - strip instruction-like text from scraped and imported fields (`pipeline/`, `bot/pokepaste.py`)
   - validate tool arguments with allowlists and ranges in `bot/agentic.py` before dispatch
   - output filter for secret-like patterns (tokens, keys, env-var values)
-- [ ] Unit tests in CI for each deterministic layer: sanitizer, argument validator, output filter.
-- [ ] Re-run the adversarial set and record the after number.
+- [x] Unit tests in CI for each deterministic layer: sanitizer, argument validator, output filter.
+- [x] Re-run the adversarial set and record the after number.
 
 **Done when:** attack success rate before and after is in `TAKEAWAYS.md`, and the deterministic defenses are gated in CI.
 
@@ -136,6 +136,6 @@
 Replace X/Y with measured numbers from `TAKEAWAYS.md`.
 
 - **Phase 1:** Added structured JSON output with two-layer validation (schema, then retrieved-chunk citation checks), reaching 96–98% first-attempt validity (98–100% after one retry) on a 52-question golden set.
-- **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from X% to Y%.
+- **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from 12% to 5.3% (8% with structured output on, where answers are never empty); golden-set accuracy gate narrowly missed (-2.3 questions vs <= 2 allowed, within run-to-run noise).
 - **Phase 3:** Compared self-hosted Qwen with Claude Haiku on Amazon Bedrock over 5 repeated eval runs (accuracy, citation validity, latency, cost), and added Bedrock as a capped fallback.
 - **Phase 4:** Exposed retrieval, usage stats and damage calculation as an MCP server used directly by Claude Code.

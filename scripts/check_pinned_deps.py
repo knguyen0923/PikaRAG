@@ -14,6 +14,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS_PATH = _ROOT / "requirements.txt"
 # Needs Python >= 3.10 (the mcp SDK), so it lives apart from requirements.txt.
 MCP_REQUIREMENTS_PATH = _ROOT / "requirements-mcp.txt"
+LANGGRAPH_REQUIREMENTS_PATH = _ROOT / "requirements-langgraph.txt"
 
 
 def find_undocumented_pins(lines: list[str]) -> list[str]:
@@ -36,7 +37,7 @@ def collect_undocumented_pins(paths: list) -> list[str]:
 
 
 def main(extra_paths=None) -> int:
-    paths = [REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH] + [Path(p) for p in (extra_paths or [])]
+    paths = [REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH, LANGGRAPH_REQUIREMENTS_PATH] + [Path(p) for p in (extra_paths or [])]
     missing = [path for path in paths if not path.exists()]
     if missing:
         for path in missing:

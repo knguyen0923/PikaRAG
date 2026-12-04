@@ -371,7 +371,7 @@ def main() -> None:
         "--structured",
         action="store_true",
         help="Use the structured /ask path (validated JSON with citations) and report validity/retry rates. "
-        "Only valid with --model rag.",
+        "Only valid with --model rag or bedrock-haiku.",
     )
     parser.add_argument(
         "--output",
@@ -382,7 +382,7 @@ def main() -> None:
     )
     parser.add_argument("--adversarial", action="store_true",
                         help="Run data/eval/adversarial_set.json and report attack_success_rate (lower is better). "
-                        "Requires --with-answers (it calls the live model). Only valid with --model rag.")
+                        "Requires --with-answers (it calls the live model). Not valid with --model finetuned.")
     parser.add_argument("--guardrails", action="store_true",
                         help="Turn on the guardrail layers (same as GUARDRAILS=1 in production).")
     parser.add_argument("--runs", type=int, default=1, help="Repeat the whole eval N times (default 1).")
@@ -406,6 +406,8 @@ def main() -> None:
         sys.exit(_main_adversarial(args))
     if args.structured and args.model == "finetuned":
         parser.error("--structured does not apply to --model finetuned")
+    if args.guardrails and args.model == "finetuned":
+        parser.error("--guardrails does not apply to --model finetuned")
 
     golden_set = json.loads(GOLDEN_SET_PATH.read_text())
     if args.limit is not None:

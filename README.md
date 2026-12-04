@@ -111,6 +111,9 @@ The first `search_pokemon_data` call waits for an in-memory index to finish
 building (started in the background at launch); the other two tools answer
 immediately. Tests: `.venv-mcp/bin/python -m pytest tests_mcp -q`.
 
+Opt-in flags (all default off; see `.env.example` and `docs/DEPLOYMENT.md`):
+`GUARDRAILS`, `STRUCTURED_ASK`, `ANALYZE_ENGINE=langgraph`, `BEDROCK_FALLBACK` (+ `BEDROCK_*`).
+
 See `pika-rag-project-plan.md` for the full build-order checklist and
 `docs/superpowers/` for design docs behind each shipped feature.
 

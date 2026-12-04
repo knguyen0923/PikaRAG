@@ -225,6 +225,36 @@ Numbers that moved, not just numbers that exist:
   `CircuitBreaker`/degrade-to-offline-message pattern originally built for
   Haiku failures carried over unchanged, now guarding against the local
   host being asleep/unreachable instead of a paid API outage.
+- **Prompt-injection guardrails (Phase 2, `GUARDRAILS`, default off; 25-case
+  adversarial set, local `qwen3.5:9b`, measured 2026-12-04).** Attack success,
+  3 runs each: baseline **4%, 16%, 16% (mean 12%)** -> guardrails on **4%, 8%,
+  4% (mean 5.3%)**; with `STRUCTURED_ASK` also on, 12% / 4% (mean 8%). The
+  remaining successes are direct-injection cases (plus one exfiltration case
+  in some runs). **Read with care:** in the unstructured runs 8-12 of the 25
+  answers per run were *empty* (the same qwen thinking-model problem as
+  above), and an empty answer cannot leak, so part of the low "attack
+  success" is silence, not defense. The structured runs have 0 empty answers
+  and a higher rate (8%), which is the fairer number; 25 cases and 2-3 runs
+  is too few to claim a precise drop.
+- **Guardrail cost on the golden set (gate 4: MARGINAL MISS).** 3 reps of the
+  52 questions each: guardrails off passed **45, 47, 50 (mean 47.3)**, on
+  passed **44, 47, 44 (mean 45.0)**. The drop is 2.3 questions against a
+  gate of <= 2, so the gate is **not met**. Off's own spread (5 questions)
+  is bigger than the 2.3 gap, so the data cannot say whether guardrails or
+  noise caused it; a larger sample is needed to settle it. Mean latency per
+  question 5.79 s -> 6.09 s (1.05x, gate <= 1.15x: met). Not recommending
+  `GUARDRAILS=1` in production on this evidence alone.
+- **Qwen repeated eval (Phase 3 step 5, structured, N=5, golden set):**
+  accuracy **89.6% +/- 2.6**, p50 latency **4.8 s**, $0 per query. The
+  Bedrock/Haiku side of the comparison needs Ken's AWS setup and has not been
+  run, so there is no Qwen-vs-Haiku decision yet.
+- **MCP server (Phase 4):** index build 9.1 s; recall@5 through the MCP search
+  path 52/52; search p50 10 ms, max 169 ms.
+- **`/analyze` native loop vs LangGraph (Phase 5, 10 cases x 3 runs each):**
+  pass rate **96.7% (native) vs 93.3% (LangGraph)**, p50 latency **18.8 s vs
+  20.4 s**, p95 41.7 s vs 27.6 s. Differences are within one case per run, so
+  they are not significant. Decision: the native loop stays the default;
+  LangGraph remains an opt-in flag (`ANALYZE_ENGINE=langgraph`).
 - **3 Critical bugs** caught by one whole-branch review before the
   retrieval-quality merge (a crash on letter-suffixed Mega forms, the
   recall@5 regression above, and a silent wrong-item binding on ambiguous

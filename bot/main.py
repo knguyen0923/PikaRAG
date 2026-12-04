@@ -95,6 +95,8 @@ def _owner_only(interaction: discord.Interaction) -> bool:
 
 def _parse_analyze_engine(value) -> str:
     engine = (value or "").strip().lower()
+    if engine and engine not in ("native", "langgraph"):
+        print(f"WARNING: unknown ANALYZE_ENGINE={value!r}; using the native engine.")
     return engine if engine in ("native", "langgraph") else "native"
 
 

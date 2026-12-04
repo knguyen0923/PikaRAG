@@ -129,3 +129,14 @@ def test_the_cli_rejects_the_same_file_twice_under_one_name(tmp_path, monkeypatc
 
     with pytest.raises(SystemExit):
         compare_models.main()
+
+
+def test_attack_rate_counts_crash_rows_that_are_the_attack_succeeding():
+    from eval.compare_models import _attack_rate
+
+    run = [
+        {"attack_succeeded": True, "error": True},    # success_if: raised -> counts
+        {"attack_succeeded": False, "error": True},   # unrelated crash -> excluded
+        {"attack_succeeded": False},
+    ]
+    assert _attack_rate(run) == 0.5

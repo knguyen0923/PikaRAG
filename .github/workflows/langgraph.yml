@@ -33,7 +33,7 @@ jobs:
             requirements.txt
             requirements-langgraph.txt
       - run: pip install -r requirements.txt -r requirements-langgraph.txt
-      - name: Pinned-dependency comments (both files)
+      - name: Pinned-dependency comments
         run: python scripts/check_pinned_deps.py requirements-langgraph.txt
       - name: Graph tests run (not skipped) on 3.11
         run: python -m pytest tests/test_analyze_graph.py -v -rs

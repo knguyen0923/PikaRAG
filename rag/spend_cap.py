@@ -14,9 +14,11 @@ it with a plain monkeypatch of DEFAULT_DB_PATH.
 import math
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
-DEFAULT_DB_PATH = "data/spend.db"
+# Anchored to the repo root (not the cwd) so every entry point shares one ledger.
+DEFAULT_DB_PATH = str(Path(__file__).resolve().parent.parent / "data" / "spend.db")
 
 _CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS bedrock_spend (
@@ -45,7 +47,10 @@ def _now(now: Optional[datetime]) -> datetime:
 
 def _connect(db_path: Optional[str]) -> sqlite3.Connection:
     # isolation_level=None => autocommit; transactions are explicit below.
-    conn = sqlite3.connect(db_path or DEFAULT_DB_PATH, isolation_level=None)
+    path = db_path or DEFAULT_DB_PATH
+    if path != ":memory:":
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, isolation_level=None)
     conn.execute(_CREATE_TABLE_SQL)
     return conn
 

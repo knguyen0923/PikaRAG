@@ -130,6 +130,6 @@ def run_analyze_graph(answerer, question: str, tools: list, tool_dispatch: dict,
     graph = build_analyze_graph(answerer, tools, tool_dispatch, fallback, max_rounds)
     final = graph.invoke(
         {"messages": messages, "pending_calls": [], "rounds": 0, "empty_retries": 0, "answer": None},
-        {"recursion_limit": 40},
+        {"recursion_limit": max(40, max_rounds * 4 + 8)},
     )
     return final["answer"]

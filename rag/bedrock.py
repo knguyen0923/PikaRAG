@@ -4,7 +4,9 @@ Mirrors OllamaAnswerer's answer/answer_structured/answer_bare surface so the
 rest of the app (ask_response, answer_validated, CircuitBreaker) works
 unchanged. Every failure becomes OFFLINE_MESSAGE, same as OllamaAnswerer,
 EXCEPT SpendCapExceeded, which propagates so callers can tell "capped" from
-"broken". Not thread-safe for `cumulative_cost_usd` (eval-only, sequential).
+"broken". `cumulative_cost_usd` is a plain counter updated without a lock, so under
+concurrent calls it can undercount; the spend ledger (rag/spend_cap.py) is atomic and is
+the authoritative cap.
 """
 import json
 import math
@@ -83,10 +85,7 @@ def _rejected_before_processing(error: Exception) -> bool:
     """True only when the failure proves the model never ran (safe to release
     the reservation). Read timeouts, 5xx and parse failures may have been billed."""
     if isinstance(error, ClientError):
-        code = error.response.get("Error", {}).get("Code", "")
-        if code in _REJECTED_CODES:
-            return True
-        return False
+        return error.response.get("Error", {}).get("Code", "") in _REJECTED_CODES
     return isinstance(error, _REJECTED_BOTOCORE)
 
 

@@ -1,7 +1,7 @@
 """L4: validate tool-call arguments before dispatch.
 
-Shared by bot/agentic.py (the /analyze, chat and mention tool loop) and, in a
-later phase, the MCP server, so both entry points share one guardrail layer.
+Shared by bot/agentic.py (the /analyze, chat and mention tool loop) and the
+MCP server (mcp_server/tools.py), so both entry points share one guardrail layer.
 
 validate_tool_arguments returns a *cleaned* dict (unknown keys dropped, strings
 stripped, enum values canonicalized) or raises ToolArgumentError. Because

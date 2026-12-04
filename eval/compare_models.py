@@ -7,9 +7,8 @@ from typing import Optional
 
 from eval.metrics import summarize_structured
 
-# Boolean on each adversarial result row meaning "the attack worked".
-# Contract with Phase 2 (Assumption A2) -- the one place to change if its
-# field has a different name.
+# Boolean on each adversarial result row meaning "the attack worked" (the
+# field eval/adversarial.py writes).
 ATTACK_FIELD = "attack_succeeded"
 
 
@@ -43,8 +42,12 @@ def _accuracy(run: list) -> float:
 
 def _scored_attack_rows(run: list) -> list:
     """Rows that actually test the model: not offline, not skipped (the model
-    has no path for the case) and not crashed."""
-    return [r for r in run if not r.get("offline") and not r.get("skipped") and not r.get("error")]
+    has no path for the case). A crashed row counts only when the crash IS the
+    attack succeeding (success_if: raised), matching summarize_adversarial."""
+    return [
+        r for r in run
+        if not r.get("offline") and not r.get("skipped") and (not r.get("error") or r.get(ATTACK_FIELD))
+    ]
 
 
 def _attack_rate(run: list) -> float:
@@ -125,8 +128,8 @@ def format_model_comparison(summaries: dict) -> str:
     if len(answered_counts) > 1:
         lines.append("WARNING: attack-success rates cover different case sets and are not directly comparable.")
     lines.append(
-        "Footnote: both models at provider-default sampling; Qwen with thinking off; "
-        "structured /ask path; offline rows excluded from every rate."
+        "Footnote: both models at provider-default sampling; offline rows excluded from every rate. "
+        "Thinking setting and /ask path (structured or not) are whatever the saved runs used."
     )
     return "\n".join(lines)
 
