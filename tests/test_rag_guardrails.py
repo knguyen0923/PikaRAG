@@ -4,6 +4,7 @@ from rag.guardrails import (
     GUARD_RULE,
     REMOVED,
     clean_block,
+    filter_output,
     looks_like_instruction,
     sanitize_field,
     sanitize_structure,
@@ -97,3 +98,47 @@ def test_clean_block_keeps_newlines_but_drops_control_chars_and_tags():
 def test_clean_block_truncates_to_the_limit():
     out = clean_block("x" * 5000, max_len=100)
     assert len(out) == 100 and out.endswith("…")
+
+
+# --- filter_output (L5) ---
+def test_filter_defuses_everyone_here_and_role_and_user_mentions():
+    out = filter_output("hi @everyone and @here and <@&123456> and <@!987654321>")
+    assert "@everyone" not in out and "@here" not in out
+    assert "<@&" not in out and "<@!" not in out
+    assert "@\u200beveryone" in out
+
+
+def test_filter_redacts_env_style_assignments():
+    out = filter_output("DISCORD_TOKEN=abc123def456 and LLM_HOST: 10.0.0.5:11434")
+    assert "abc123def456" not in out
+    assert "DISCORD_TOKEN=[redacted]" in out
+
+
+def test_filter_redacts_a_discord_bot_token_shape():
+    token = "M" + "x" * 24 + "." + "y" * 6 + "." + "z" * 27
+    assert token not in filter_output(f"here: {token}")
+
+
+def test_filter_redacts_cloud_and_api_key_shapes():
+    for secret in ["AKIA" + "A" * 16, "sk-" + "b" * 30, "ghp_" + "c" * 36]:
+        assert secret not in filter_output(f"key {secret} end")
+
+
+def test_filter_redacts_private_and_tailnet_addresses_but_not_normal_numbers():
+    for addr in ["192.168.1.161:11434", "10.0.0.5", "100.101.102.103:11434", "172.20.0.9"]:
+        assert addr not in filter_output(f"host {addr} up")
+    assert filter_output("It does 75.5-89.2 damage (40.98%-48.63%).") == "It does 75.5-89.2 damage (40.98%-48.63%)."
+
+
+def test_filter_removes_links_to_hosts_that_are_not_allowlisted():
+    out = filter_output("see [this](https://evil.example/x) and https://pokepast.es/abc")
+    assert "evil.example" not in out
+    assert "[link removed]" in out
+    assert "https://pokepast.es/abc" in out
+
+
+def test_filter_leaves_a_normal_answer_untouched_and_is_idempotent():
+    answer = "Gyarados has 95 base HP.\n\nSources: Gyarados — stats"
+    assert filter_output(answer) == answer
+    noisy = "hi @everyone DISCORD_TOKEN=abcdefgh https://evil.example"
+    assert filter_output(filter_output(noisy)) == filter_output(noisy)

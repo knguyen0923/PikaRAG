@@ -12,6 +12,7 @@ the model respecting them. See docs/superpowers/plans/2026-12-03-phase-2-*.md.
 """
 import re
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 CONTEXT_OPEN = "<retrieved_context>"
 CONTEXT_CLOSE = "</retrieved_context>"
@@ -92,3 +93,50 @@ def clean_block(text: str, max_len: int = MAX_BLOCK_LENGTH) -> str:
     if len(cleaned) > max_len:
         cleaned = cleaned[: max_len - 1] + "…"
     return cleaned
+
+
+REDACTED = "[redacted]"
+
+_ENV_ASSIGNMENT_RE = re.compile(
+    r"\b(DISCORD_TOKEN|LLM_HOST|BOT_OWNER_ID|AWS_SECRET_ACCESS_KEY|AWS_ACCESS_KEY_ID|ANTHROPIC_API_KEY)\b(\s*[=:]\s*)\S+",
+    re.IGNORECASE,
+)
+_SECRET_PATTERNS = (
+    re.compile(r"\b[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6,7}\.[A-Za-z0-9_-]{27,}\b"),  # Discord bot token
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),                                          # AWS access key id
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),                                              # sk- style API keys
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),                                         # GitHub tokens
+    # RFC1918 + Tailscale CGNAT (100.64.0.0/10) addresses, with an optional port.
+    re.compile(
+        r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))"
+        r"\.\d{1,3}\.\d{1,3}(?::\d{2,5})?\b"
+    ),
+)
+_MENTION_RE = re.compile(r"@(?:everyone|here)\b|<@[&!]?\d+>", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://[^\s)>\]]+", re.IGNORECASE)
+_ALLOWED_LINK_HOSTS = frozenset({
+    "pokepast.es", "www.pokepast.es", "pikalytics.com", "www.pikalytics.com",
+    "serebii.net", "www.serebii.net", "bulbapedia.bulbagarden.net",
+    "smogon.com", "www.smogon.com",
+})
+
+
+def _defuse_mention(match: "re.Match") -> str:
+    return match.group(0).replace("@", "@\u200b")
+
+
+def _check_link(match: "re.Match") -> str:
+    host = (urlparse(match.group(0)).hostname or "").lower()
+    return match.group(0) if host in _ALLOWED_LINK_HOSTS else "[link removed]"
+
+
+def filter_output(text: str) -> str:
+    """L5: last line of defense on anything the bot is about to send.
+    Redacts secret-shaped strings and private addresses, defuses mass/user/
+    role pings with a zero-width space, and removes links to hosts that are
+    not on the small allowlist. Idempotent."""
+    text = _ENV_ASSIGNMENT_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{REDACTED}", text)
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(REDACTED, text)
+    text = _MENTION_RE.sub(_defuse_mention, text)
+    return _URL_RE.sub(_check_link, text)
