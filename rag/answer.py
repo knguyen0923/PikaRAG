@@ -81,6 +81,11 @@ class OllamaAnswerer:
     def _system(self, base: str) -> str:
         return f"{base} {GUARD_RULE}" if self._guarded else base
 
+    def tools_system_prompt(self) -> str:
+        """The /analyze system prompt, with the guardrail rule appended when
+        this answerer is guarded (engines that own the loop use this)."""
+        return self._system(TOOLS_SYSTEM_PROMPT)
+
     @property
     def model(self) -> str:
         return self._model

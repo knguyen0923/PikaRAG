@@ -41,7 +41,7 @@ def build_analyze_graph(answerer, tools: list, tool_dispatch: dict, fallback: Ca
             return {"answer": OFFLINE_MESSAGE}
         calls = message.get("tool_calls")
         if not calls:
-            return {"answer": message.get("content", "")}
+            return {"answer": message.get("content") or ""}
         return {
             "messages": state["messages"] + [message],
             "pending_calls": calls,
@@ -75,7 +75,7 @@ def build_analyze_graph(answerer, tools: list, tool_dispatch: dict, fallback: Ca
         message = answerer.chat_step(messages, tools=None)
         if message is None:
             return {"answer": OFFLINE_MESSAGE}
-        return {"messages": messages, "answer": message.get("content", "")}
+        return {"messages": messages, "answer": message.get("content") or ""}
 
     def validate(state: AnalyzeState) -> dict:
         if state["answer"].strip() or state["empty_retries"] >= MAX_EMPTY_RETRIES:
@@ -100,7 +100,10 @@ def build_analyze_graph(answerer, tools: list, tool_dispatch: dict, fallback: Ca
         return "call_model"
 
     def after_validate(state: AnalyzeState) -> str:
-        return "call_model" if state["answer"] is None else END
+        if state["answer"] is not None:
+            return END
+        # Past the round cap the retry must stay tool-free, like force_final.
+        return "force_final" if state["rounds"] >= max_rounds else "call_model"
 
     graph = StateGraph(AnalyzeState)
     graph.add_node("call_model", call_model)
@@ -112,14 +115,15 @@ def build_analyze_graph(answerer, tools: list, tool_dispatch: dict, fallback: Ca
     graph.add_conditional_edges("call_model", after_model, ["validate", "run_tools"])
     graph.add_conditional_edges("run_tools", after_tools, ["fallback", "force_final", "call_model"])
     graph.add_edge("force_final", "validate")
-    graph.add_conditional_edges("validate", after_validate, ["call_model", END])
+    graph.add_conditional_edges("validate", after_validate, ["call_model", "force_final", END])
     graph.add_edge("fallback", END)
     return graph.compile()
 
 
 def run_analyze_graph(answerer, question: str, tools: list, tool_dispatch: dict, fallback: Callable[[], str],
-                      history: Optional[list] = None, max_rounds: int = MAX_ROUNDS) -> str:
-    messages = [{"role": "system", "content": TOOLS_SYSTEM_PROMPT}]
+                      history: Optional[list] = None, max_rounds: int = MAX_ROUNDS,
+                      system_prompt: Optional[str] = None) -> str:
+    messages = [{"role": "system", "content": system_prompt or TOOLS_SYSTEM_PROMPT}]
     if history:
         messages.extend(history)
     messages.append({"role": "user", "content": question})

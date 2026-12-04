@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from bot.agentic import TOOLS, analyze_response_async, build_tool_dispatch
 from eval.adversarial import FUZZ_CASES, run_tool_fuzz
 from rag.answer import MALFORMED_TOOL_CALL_MESSAGE
@@ -313,3 +315,69 @@ def test_langgraph_fallback_callable_gives_the_plain_rag_answer(monkeypatch):
         index=_FakeIndex(), engine="langgraph"))
 
     assert result == "plain RAG fallback answer"
+
+
+def _reset_graph_flag(monkeypatch):
+    monkeypatch.setattr("bot.agentic._graph_unavailable", False)
+
+
+@pytest.fixture(autouse=True)
+def _graph_flag_reset(monkeypatch):
+    monkeypatch.setattr("bot.agentic._graph_unavailable", False)
+
+
+def test_graph_import_failure_is_cached_and_logged_once(monkeypatch, capsys):
+    _reset_graph_flag(monkeypatch)
+    loads = []
+
+    def _broken():
+        loads.append(1)
+        raise RuntimeError("broken install")
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", _broken)
+    for _ in range(2):
+        result = asyncio.run(analyze_response_async(
+            _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+            index=_FakeIndex(), engine="langgraph"))
+        assert result == "native answer"
+
+    assert loads == [1]
+    assert capsys.readouterr().out.count("unavailable") == 1
+
+
+def test_a_graph_exception_falls_back_to_the_native_engine(monkeypatch):
+    _reset_graph_flag(monkeypatch)
+
+    def _runner(*args, **kwargs):
+        raise RuntimeError("GraphRecursionError stand-in")
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", lambda: _runner)
+
+    result = asyncio.run(analyze_response_async(
+        _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+        index=_FakeIndex(), engine="langgraph"))
+
+    assert result == "native answer"
+
+
+class _GuardedFake(_FakeAnswerer):
+    def tools_system_prompt(self):
+        return "SYS GUARDED"
+
+
+def test_graph_path_with_guardrails_passes_the_guarded_prompt_and_filters_output(monkeypatch):
+    _reset_graph_flag(monkeypatch)
+    seen = {}
+
+    def _runner(answerer, question, tools, tool_dispatch, fallback, history=None, system_prompt=None):
+        seen["system_prompt"] = system_prompt
+        return "answer <@123456789012345678>"
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", lambda: _runner)
+
+    result = asyncio.run(analyze_response_async(
+        _GuardedFake("x"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+        index=_FakeIndex(), engine="langgraph", guardrails=True))
+
+    assert seen["system_prompt"] == "SYS GUARDED"
+    assert "<@123456789012345678>" not in result

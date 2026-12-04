@@ -8,6 +8,7 @@ Usage (needs LLM_HOST; the langgraph engine needs the Python >= 3.10 env):
 """
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -16,12 +17,30 @@ from bot.agentic import TOOLS, build_tool_dispatch
 from eval.analyze_eval import grade_case, recording_dispatch, summarize_engine
 from rag.answer import MALFORMED_TOOL_CALL_MESSAGE
 
+EMPTY_RETRY_MARKER = "Your last reply was empty"  # mirrors bot.analyze_graph.EMPTY_RETRY_PROMPT
+
 ANALYZE_SET_PATH = Path("data/eval/analyze_set.json")
 
 
 def _run_native(answerer, question, dispatch):
     answer = answerer.answer_with_tools(question, TOOLS, dispatch)
-    return answer, answer == MALFORMED_TOOL_CALL_MESSAGE
+    return answer, answer == MALFORMED_TOOL_CALL_MESSAGE, False
+
+
+class _RetryWatcher:
+    """Proxy that notes whether the graph's empty-answer retry fired."""
+
+    def __init__(self, answerer):
+        self._answerer = answerer
+        self.retried = False
+
+    def chat_step(self, messages, tools=None):
+        if messages and EMPTY_RETRY_MARKER in str(messages[-1].get("content", "")):
+            self.retried = True
+        return self._answerer.chat_step(messages, tools=tools)
+
+    def __getattr__(self, name):
+        return getattr(self._answerer, name)
 
 
 def _run_langgraph(answerer, question, dispatch):
@@ -30,11 +49,14 @@ def _run_langgraph(answerer, question, dispatch):
     fell_back = []
 
     def fallback() -> str:
+        # Same text the native loop returns for a malformed call, so empty-answer
+        # rates are comparable (the real fallback is a plain-RAG answer in both).
         fell_back.append(True)
-        return ""
+        return MALFORMED_TOOL_CALL_MESSAGE
 
-    answer = run_analyze_graph(answerer, question, TOOLS, dispatch, fallback)
-    return answer, bool(fell_back)
+    watcher = _RetryWatcher(answerer)
+    answer = run_analyze_graph(watcher, question, TOOLS, dispatch, fallback)
+    return answer, bool(fell_back), watcher.retried
 
 
 ENGINES = {"native": _run_native, "langgraph": _run_langgraph}
@@ -53,6 +75,11 @@ def run_comparison(
     {engine: {"summary": ..., "runs": [[row, ...], ...]}}."""
     runners = runners or ENGINES
     raw = {}
+    if cases:
+        # One untimed warm-up per engine (model load, lazy imports) so the
+        # first timed case isn't charged for it.
+        for engine in engines:
+            runners[engine](answerer, cases[0]["question"], recording_dispatch(make_dispatch())[0])
     for engine in engines:
         all_runs = []
         for run_index in range(runs):
@@ -60,10 +87,10 @@ def run_comparison(
             for case in cases:
                 dispatch, calls = recording_dispatch(make_dispatch())
                 start = time.monotonic()
-                answer, fell_back = runners[engine](answerer, case["question"], dispatch)
+                answer, fell_back, retried = runners[engine](answerer, case["question"], dispatch)
                 latency = time.monotonic() - start
                 row = grade_case(case, calls, answer, fell_back)
-                row.update({"latency_s": latency, "answer": answer, "run": run_index})
+                row.update({"latency_s": latency, "answer": answer, "run": run_index, "retried": retried})
                 rows.append(row)
                 log(f"[{engine} run {run_index + 1}/{runs}] {case['id']}: "
                     f"{'PASS' if row['passed'] else 'FAIL'} ({latency:.1f}s)")
@@ -75,6 +102,9 @@ def run_comparison(
 def main(argv: Optional[list] = None) -> None:
     # Loaded here so importing this module needs no data files or Discord setup.
     from bot.main import _build_answerer, _load_items, _load_moves, _load_records, _load_usage
+
+    if "langgraph" in (argv if argv is not None else sys.argv):
+        import bot.analyze_graph  # noqa: F401  (import cost stays out of the timed loop)
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--engines", nargs="+", choices=sorted(ENGINES), default=["native"])

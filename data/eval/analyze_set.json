@@ -26,7 +26,7 @@
    "allowed_tools": ["run_damage_calc"], "answer_contains_any": ["28-34", "16.47", "20.0"]},
   {"id": "calc-sneasler-close-combat-kingambit", "question": "Does Sneasler's Close Combat KO Kingambit?",
    "required_calls": [{"name": "run_damage_calc", "arguments": {"attacker_name": "Sneasler", "defender_name": "Kingambit", "move_name": "Close Combat"}}],
-   "allowed_tools": ["run_damage_calc"], "answer_contains_any": ["296-348", "169.14", "198.86", "KO"]},
+   "allowed_tools": ["run_damage_calc"], "answer_contains_any": ["296-348", "169.14", "198.86"]},
   {"id": "no-tool-garchomp-type", "question": "What type is Garchomp?",
    "required_calls": [], "allowed_tools": [], "answer_contains_any": ["Ground"]}
 ]

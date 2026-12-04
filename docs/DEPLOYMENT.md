@@ -237,7 +237,8 @@ enabling `STRUCTURED_ASK`.
 ### LangGraph `/analyze` engine (`ANALYZE_ENGINE`)
 
 `ANALYZE_ENGINE=langgraph` runs the `/analyze` tool loop as a LangGraph graph
-instead of the hand-rolled loop. It is **off by default** (`native`).
+instead of the hand-rolled loop, for `/analyze` and also for the conversational
+chat / @mention replies (they share the same tool loop). It is **off by default** (`native`).
 LangGraph needs Python >= 3.10, but the server's Python version has not been
 verified (it may be 3.9), so check `.venv/bin/python --version` on the server
 first. To enable: install `requirements-langgraph.txt` into the server venv

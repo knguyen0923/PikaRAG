@@ -113,3 +113,33 @@ def test_history_sits_between_the_system_prompt_and_the_question():
     a = _Scripted([_final("x")])
     run_analyze_graph(a, "q", TOOLS, {}, _fb, history=[{"role": "user", "content": "earlier"}])
     assert [m["content"] for m in a.calls[0]["messages"][1:]] == ["earlier", "q"]
+
+
+def test_retry_after_the_round_cap_stays_tool_free_and_calls_are_bounded():
+    a = _Scripted([_call(), _call(), _final(""), _final("late")])
+    result = run_analyze_graph(a, "q", TOOLS, {"t": _ok_tool}, _fb, max_rounds=2)
+    assert result == "late"
+    assert len(a.calls) <= 2 + 2
+    assert a.calls[-1]["tools"] is None and a.calls[-2]["tools"] is None
+
+
+def test_none_content_is_treated_as_empty_and_does_not_loop():
+    a = _Scripted([{"role": "assistant", "content": None}, {"role": "assistant", "content": None}])
+    assert run_analyze_graph(a, "q", TOOLS, {}, _fb) == ""
+    assert len(a.calls) == 2
+
+
+def test_none_content_from_force_final_is_safe():
+    a = _Scripted([_call(), {"role": "assistant", "content": None}, _final("ok")])
+    assert run_analyze_graph(a, "q", TOOLS, {"t": _ok_tool}, _fb, max_rounds=1) == "ok"
+
+
+def test_guarded_system_prompt_reaches_the_first_message():
+    from rag.answer import OllamaAnswerer
+    from rag.guardrails import GUARD_RULE
+
+    guarded = OllamaAnswerer(host="x", model="m", timeout=1, guarded=True)
+    sent = []
+    guarded.chat_step = lambda messages, tools=None: sent.append(messages[0]["content"]) or _final("hi")
+    run_analyze_graph(guarded, "q", TOOLS, {}, _fb, system_prompt=guarded.tools_system_prompt())
+    assert GUARD_RULE in sent[0]

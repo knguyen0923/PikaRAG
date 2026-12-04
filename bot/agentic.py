@@ -139,6 +139,9 @@ def build_tool_dispatch(
     return {name: _guarded(name, call) for name, call in dispatch.items()}
 
 
+_graph_unavailable = False  # set once the graph import fails, so we log once
+
+
 def _load_graph_runner():
     """Imported lazily: bot.analyze_graph needs LangGraph (Python >= 3.10),
     which is not installed in the default 3.9 environment."""
@@ -173,25 +176,31 @@ async def analyze_response_async(
         return f"That question is too long ({len(question)} characters) -- please keep it under {MAX_QUESTION_LENGTH}."
     dispatch_kwargs = {"guardrails": True} if guardrails else {}
     tool_dispatch = build_tool_dispatch(records, moves, items, usage, user_id, **dispatch_kwargs)
-    answer = None
-    if engine == "langgraph":
+    global _graph_unavailable
+    if engine == "langgraph" and not _graph_unavailable:
+        run_graph = None
         try:
             run_graph = _load_graph_runner()
-        except ImportError as e:
+        except Exception as e:  # ImportError, or a broken install failing at import time
+            _graph_unavailable = True
             print(f"ANALYZE_ENGINE=langgraph unavailable ({e!r}); using the native engine")
-        else:
+        if run_graph is not None:
             ask_kwargs = {"guardrails": True} if guardrails else {}
+            graph_kwargs = {"system_prompt": answerer.tools_system_prompt()} if guardrails else {}
 
             def fallback() -> str:
                 return ask_response(
                     index, answerer, question, records=records, items=items, bm25_index=bm25_index, **ask_kwargs
                 )["answer"]
 
-            # The graph's own malformed-call exit already ran the fallback.
-            answer = await asyncio.to_thread(
-                run_graph, answerer, question, TOOLS, tool_dispatch, fallback, history=history
-            )
-            return filter_output(answer) if guardrails else answer
+            try:
+                answer = await asyncio.to_thread(
+                    run_graph, answerer, question, TOOLS, tool_dispatch, fallback, history=history, **graph_kwargs
+                )
+            except Exception as e:  # e.g. GraphRecursionError: never fail /analyze because of the graph
+                print(f"langgraph engine failed ({e!r}); using the native engine for this request")
+            else:
+                return filter_output(answer) if guardrails else answer
 
     # answer_with_tools makes blocking requests.post() calls -- run it in a
     # worker thread so the event loop stays free (same pattern as

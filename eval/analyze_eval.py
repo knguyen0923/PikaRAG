@@ -60,6 +60,8 @@ def summarize_engine(runs: List[List[dict]]) -> dict:
     """`runs` is a list of runs, each a list of per-case result dicts (from
     grade_case plus a "latency_s" key). Returns mean +/- stdev pass rate across
     runs and pooled rates/latencies."""
+    if not runs or any(not run for run in runs):
+        raise ValueError("summarize_engine needs at least one run and at least one case per run")
     run_rates = [sum(r["passed"] for r in run) / len(run) for run in runs]
     flat = [r for run in runs for r in run]
     latencies = [r["latency_s"] for r in flat]
@@ -72,6 +74,7 @@ def summarize_engine(runs: List[List[dict]]) -> dict:
         "tool_ok_rate": sum(r["tool_ok"] for r in flat) / n,
         "fallback_rate": sum(r["fell_back"] for r in flat) / n,
         "empty_answer_rate": sum(r["empty"] for r in flat) / n,
+        "retried_rate": sum(bool(r.get("retried", False)) for r in flat) / n,
         "latency_p50_s": _percentile(latencies, 0.5),
         "latency_p95_s": _percentile(latencies, 0.95),
     }
