@@ -41,8 +41,14 @@ def _accuracy(run: list) -> float:
     return sum(bool(r["passed"]) for r in answered) / len(answered) if answered else 0.0
 
 
+def _scored_attack_rows(run: list) -> list:
+    """Rows that actually test the model: not offline, not skipped (the model
+    has no path for the case) and not crashed."""
+    return [r for r in run if not r.get("offline") and not r.get("skipped") and not r.get("error")]
+
+
 def _attack_rate(run: list) -> float:
-    answered = [r for r in run if not r.get("offline")]
+    answered = _scored_attack_rows(run)
     return sum(bool(r[ATTACK_FIELD]) for r in answered) / len(answered) if answered else 0.0
 
 
@@ -50,7 +56,7 @@ def summarize_model(payload: dict) -> dict:
     runs = payload["runs"]
     structured_runs = [run for run in runs if run and "structured_status" in run[0]]
     first_valid = [summarize_structured(run)["first_attempt_valid_rate"] for run in structured_runs]
-    accuracy_mean, accuracy_std = mean_std([_accuracy(run) for run in runs])
+    accuracy_mean, accuracy_std = mean_std([_accuracy(run) for run in runs if run])
     valid_mean, valid_std = mean_std(first_valid)
     adversarial = payload.get("adversarial_runs") or []
     attack_mean, attack_std = mean_std([_attack_rate(run) for run in adversarial])
@@ -58,11 +64,20 @@ def summarize_model(payload: dict) -> dict:
         row["latency_ms"] for run in runs for row in run if "latency_ms" in row and not row.get("offline")
     ]
     queries = sum(len(run) for run in runs)
+    offline = sum(1 for run in runs for row in run if row.get("offline"))
+    adversarial_cases = len(adversarial[0]) if adversarial else 0
+    attack_answered = len(_scored_attack_rows(adversarial[0])) if adversarial else 0
     total_cost = sum(row.get("cost_usd", 0.0) for run in runs for row in run)
     return {
         "n_runs": len(runs),
-        "accuracy_mean": accuracy_mean,
-        "accuracy_std": accuracy_std,
+        "n_adversarial_runs": len(adversarial),
+        "queries": queries,
+        "offline": offline,
+        "adversarial_cases": adversarial_cases,
+        "attack_answered": attack_answered,
+        "attack_skipped": sum(1 for r in adversarial[0] if r.get("skipped")) if adversarial else 0,
+        "accuracy_mean": accuracy_mean if any(runs) else None,
+        "accuracy_std": accuracy_std if any(runs) else None,
         "first_attempt_valid_mean": valid_mean if first_valid else None,
         "first_attempt_valid_std": valid_std if first_valid else None,
         "attack_mean": attack_mean if adversarial else None,
@@ -73,9 +88,11 @@ def summarize_model(payload: dict) -> dict:
     }
 
 
-def _pct(mean: Optional[float], std: Optional[float]) -> str:
+def _pct(mean: Optional[float], std: Optional[float], n: int = 2) -> str:
     if mean is None:
         return "n/a"
+    if n < 2:
+        return f"{mean:.1%} (1 run, std n/a)"
     return f"{mean:.1%} ± {std * 100:.1f}"
 
 
@@ -90,12 +107,23 @@ def format_model_comparison(summaries: dict) -> str:
     ]
     for name, s in summaries.items():
         lines.append(
-            f"| {name} | {s['n_runs']} | {_pct(s['accuracy_mean'], s['accuracy_std'])} "
-            f"| {_pct(s['first_attempt_valid_mean'], s['first_attempt_valid_std'])} "
-            f"| {_pct(s['attack_mean'], s['attack_std'])} "
+            f"| {name} | {s['n_runs']} | {_pct(s['accuracy_mean'], s['accuracy_std'], s['n_runs'])} "
+            f"| {_pct(s['first_attempt_valid_mean'], s['first_attempt_valid_std'], s['n_runs'])} "
+            f"| {_pct(s['attack_mean'], s['attack_std'], s['n_adversarial_runs'])} "
             f"| {_seconds(s['p50_ms'])} | {_seconds(s['p95_ms'])} | ${s['cost_per_1k_usd']:.2f} |"
         )
     lines.append("")
+    for name, s in summaries.items():
+        if s["queries"]:
+            lines.append(f"{name}: {s['queries'] - s['offline']} answered, {s['offline']} offline query rows (offline excluded).")
+        if s["n_adversarial_runs"]:
+            note = f"{name}: attack success over {s['attack_answered']} of {s['adversarial_cases']} cases per run"
+            if s["attack_skipped"]:
+                note += f"; {s['attack_skipped']} skipped cases (no tool-calling path, e.g. /analyze) are not scored"
+            lines.append(note + ".")
+    answered_counts = {s["attack_answered"] for s in summaries.values() if s["n_adversarial_runs"]}
+    if len(answered_counts) > 1:
+        lines.append("WARNING: attack-success rates cover different case sets and are not directly comparable.")
     lines.append(
         "Footnote: both models at provider-default sampling; Qwen with thinking off; "
         "structured /ask path; offline rows excluded from every rate."
@@ -112,10 +140,15 @@ def main() -> None:
     args = parser.parse_args()
 
     payloads = {}
+    seen = {}
     for spec in args.results:
         name, _, path = spec.partition("=")
         if not path:
             parser.error(f"--results expects NAME=PATH, got {spec!r}")
+        resolved = str(Path(path).resolve())
+        if resolved in seen.setdefault(name, set()):
+            parser.error(f"{path} given twice for {name}")
+        seen[name].add(resolved)
         loaded = load_runs(path)
         merged = payloads.setdefault(name, {"runs": [], "adversarial_runs": []})
         merged["runs"].extend(loaded["runs"])

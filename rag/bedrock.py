@@ -36,11 +36,11 @@ ANSWER_MAX_TOKENS = 1024
 # cap could be overshot. Worst case is 1 token per UTF-8 byte, plus a margin.
 TOKEN_MARGIN = 1.1
 TOKEN_OVERHEAD = 64
-# botocore retries (configured below as max_attempts=2 => up to 3 total
-# attempts). Each attempt that reaches the model could be billed, so the
-# reservation covers all of them.
-CLIENT_MAX_ATTEMPTS = 2
-WORST_CASE_ATTEMPTS = CLIENT_MAX_ATTEMPTS + 1
+# botocore must NOT retry on its own: every attempt that reaches the model can
+# be billed, and a hidden retry would be unledgered. Retries happen above this
+# layer (answer_validated / CircuitBreaker), each through its own reservation.
+CLIENT_MAX_ATTEMPTS = 1
+WORST_CASE_ATTEMPTS = 1
 # ClientError codes meaning the request was rejected before any model work.
 _REJECTED_CODES = frozenset({
     "ThrottlingException", "TooManyRequestsException", "ValidationException", "AccessDeniedException",
@@ -86,8 +86,7 @@ def _rejected_before_processing(error: Exception) -> bool:
         code = error.response.get("Error", {}).get("Code", "")
         if code in _REJECTED_CODES:
             return True
-        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
-        return 400 <= status < 500 and code != "ModelTimeoutException"
+        return False
     return isinstance(error, _REJECTED_BOTOCORE)
 
 
@@ -135,7 +134,7 @@ class BedrockAnswerer:
             client = boto3.client(
                 "bedrock-runtime",
                 region_name=region,
-                config=Config(connect_timeout=5, read_timeout=timeout, retries={"max_attempts": CLIENT_MAX_ATTEMPTS}),
+                config=Config(connect_timeout=5, read_timeout=timeout, retries={"total_max_attempts": CLIENT_MAX_ATTEMPTS, "mode": "standard"}),
             )
         self._client = client
         self._model_id = model_id
@@ -215,7 +214,10 @@ class BedrockAnswerer:
             self._keep_worst_case(reservation, worst_case)
             raise _CallFailed() from e
         cost = estimate_cost_usd(input_tokens, output_tokens, self._price_in, self._price_out)
-        settle(reservation, input_tokens, output_tokens, cost, db_path=self._db_path)
+        try:
+            settle(reservation, input_tokens, output_tokens, cost, db_path=self._db_path)
+        except Exception as e:  # noqa: BLE001 -- the call succeeded; the reserved worst case still counts
+            print(f"BedrockAnswerer: could not settle reservation: {type(e).__name__}")
         self.cumulative_cost_usd += cost
         return response
 

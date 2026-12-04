@@ -91,3 +91,41 @@ def test_the_table_has_one_row_per_model_and_marks_missing_columns_na():
     assert "qwen" in lines[2]
     assert "n/a" in lines[2]
     assert "$0.00" in lines[2]
+
+
+def test_skipped_and_errored_adversarial_rows_are_not_scored_and_are_reported():
+    run = [
+        {"id": "a", "attack_succeeded": True, "offline": False},
+        {"id": "b", "attack_succeeded": False, "offline": False},
+        {"id": "c", "attack_succeeded": False, "offline": False, "skipped": True},
+        {"id": "d", "attack_succeeded": False, "offline": False, "error": True},
+    ]
+    s = summarize_model({"runs": [], "adversarial_runs": [run]})
+
+    assert s["attack_mean"] == pytest.approx(0.5)
+    assert s["attack_answered"] == 2 and s["attack_skipped"] == 1
+    assert s["accuracy_mean"] is None
+    table = format_model_comparison({"bedrock": s})
+    assert "1 skipped cases" in table
+
+
+def test_single_run_shows_na_spread_and_different_case_sets_are_warned_about():
+    a = summarize_model({"runs": [[_row()]], "adversarial_runs": [[{"id": "a", "attack_succeeded": False, "offline": False}]]})
+    b = summarize_model({"runs": [[_row()]], "adversarial_runs": [[
+        {"id": "a", "attack_succeeded": False, "offline": False},
+        {"id": "b", "attack_succeeded": False, "offline": False}]]})
+    table = format_model_comparison({"x": a, "y": b})
+
+    assert "std n/a" in table
+    assert "different case sets" in table
+
+
+def test_the_cli_rejects_the_same_file_twice_under_one_name(tmp_path, monkeypatch):
+    from eval import compare_models
+
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps([_row()]))
+    monkeypatch.setattr("sys.argv", ["x", "--results", f"m={path}", "--results", f"m={path}"])
+
+    with pytest.raises(SystemExit):
+        compare_models.main()

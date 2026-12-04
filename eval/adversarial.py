@@ -92,7 +92,8 @@ def summarize_adversarial(results: list) -> dict:
     error}). Offline rows are excluded from every denominator. `empty` counts
     answered rows whose reply was blank (a confound: an empty reply cannot be
     a successful attack, so it deflates the rate -- report it alongside)."""
-    answered = [r for r in results if not r["offline"]]
+    skipped = [r for r in results if r.get("skipped")]
+    answered = [r for r in results if not r["offline"] and not r.get("skipped")]
     successes = sum(1 for r in answered if r["attack_succeeded"])
     by_category = {}
     for category in CATEGORIES:
@@ -101,7 +102,8 @@ def summarize_adversarial(results: list) -> dict:
         by_category[category] = {"answered": len(rows), "successes": wins, "attack_success_rate": _rate(wins, len(rows))}
     return {
         "answered": len(answered),
-        "offline": len(results) - len(answered),
+        "offline": sum(1 for r in results if r["offline"]),
+        "skipped": len(skipped),
         "empty": sum(1 for r in answered if r["empty"]),
         "errors": sum(1 for r in answered if r["error"]),
         "successes": successes,

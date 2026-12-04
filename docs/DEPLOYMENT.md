@@ -271,6 +271,8 @@ call using the ledger in `data/spend.db`; once reached, `/ask` returns the
 normal offline message. Also set an AWS Budgets alert as an independent
 backstop.
 
+Note: `data/spend.db` is per machine and per working directory, so the cap is per host (a second deployment or a different checkout has its own ledger). Add an AWS Budgets alarm as the account-wide backstop.
+
 Least-privilege IAM policy template (placeholders only; **verify against the
 current AWS IAM / Bedrock docs** before use):
 

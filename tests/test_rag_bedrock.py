@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -194,13 +195,13 @@ def test_the_estimate_counts_utf8_bytes_tool_config_and_all_retry_attempts():
 
     assert _approx_tokens("\u30dd" * 100) >= 300  # 3 UTF-8 bytes each, not chars/3
     assert _approx_tokens(json.dumps(_SUBMIT_TOOL_CONFIG)) > 100
-    assert WORST_CASE_ATTEMPTS >= 3
+    assert WORST_CASE_ATTEMPTS == 1
 
 
-def test_a_cap_just_below_the_multi_attempt_worst_case_blocks_the_call(tmp_path):
+def test_a_cap_just_below_the_single_attempt_worst_case_blocks_the_call(tmp_path):
     client = _FakeBedrock([_text_response("never sent")])
-    # Single attempt, ~1 token per byte: 1 input byte ~ 1 token; cap far below 3x(1024 out tokens @ $5/Mtok).
-    answerer = _answerer(client, tmp_path, cap=3 * 1024 * 5.0 / 1_000_000 - 1e-9)
+    # Single attempt, ~1 token per byte: 1 input byte ~ 1 token; cap just below the 1024-out-token worst case @ $5/Mtok.
+    answerer = _answerer(client, tmp_path, cap=1024 * 5.0 / 1_000_000 - 1e-9)
 
     with pytest.raises(SpendCapExceeded):
         answerer.answer("q", "ctx")
@@ -220,12 +221,13 @@ def test_from_env_rejects_non_finite_numbers(field, bad):
 
 
 def test_real_boto3_client_contract_makes_no_network_call(monkeypatch, tmp_path):
-    import socket
+    from botocore.httpsession import URLLib3Session
 
     def no_network(*args, **kwargs):
         raise AssertionError("network access attempted")
 
-    monkeypatch.setattr(socket.socket, "connect", no_network)
+    # botocore-specific, so unrelated threads using sockets cannot trip it.
+    monkeypatch.setattr(URLLib3Session, "send", no_network)
     test_requests_validate_against_botocores_real_bedrock_model(monkeypatch, tmp_path)
 
 
@@ -275,13 +277,16 @@ def test_requests_validate_against_botocores_real_bedrock_model(monkeypatch, tmp
     # Without credentials boto3.client() probes the EC2 metadata service over
     # the network. Pin obviously-fake static creds and disable IMDS/profile
     # lookup so nothing real is read and nothing leaves the process.
-    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "DUMMY-NOT-A-REAL-KEY")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "DUMMY-NOT-A-REAL-SECRET")
+    for name in [k for k in os.environ if k.startswith("AWS_")]:
+        monkeypatch.delenv(name)
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
     monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
-    monkeypatch.delenv("AWS_PROFILE", raising=False)
-    client = boto3.client("bedrock-runtime", region_name="us-east-1")
+    session = boto3.session.Session(
+        aws_access_key_id="DUMMY-NOT-A-REAL-KEY", aws_secret_access_key="DUMMY-NOT-A-REAL-SECRET",
+        region_name="us-east-1",
+    )
+    client = session.client("bedrock-runtime")
     stubber = Stubber(client)
     stubber.add_response("converse", _text_response("hi"))
     stubber.add_response("converse", _tool_response({"answer": "x", "citations": [], "insufficient_context": True}))
@@ -314,3 +319,37 @@ def test_from_env_enables_the_guard_rule_when_guardrails_is_on():
         "BEDROCK_PRICE_OUT_PER_MTOK": "5", "BEDROCK_MONTHLY_CAP_USD": "5", "GUARDRAILS": "1",
     }
     assert BedrockAnswerer.from_env(env, purpose="fallback", client=object())._guarded is True
+
+
+def test_the_real_client_is_built_with_no_botocore_retries(monkeypatch):
+    import boto3
+
+    seen = {}
+
+    def fake_client(service, region_name=None, config=None):
+        seen["retries"] = config.retries
+        return object()
+
+    monkeypatch.setattr(boto3, "client", fake_client)
+    BedrockAnswerer(model_id="m", region="us-east-1", price_in_per_mtok=1, price_out_per_mtok=1, monthly_cap_usd=1)
+
+    assert seen["retries"] == {"total_max_attempts": 1, "mode": "standard"}
+
+
+@pytest.mark.parametrize("code,status", [("ModelErrorException", 424), ("ModelNotReadyException", 429)])
+def test_model_side_4xx_errors_keep_the_worst_case_reserved(tmp_path, code, status):
+    error = ClientError({"Error": {"Code": code, "Message": "x"}, "ResponseMetadata": {"HTTPStatusCode": status}}, "Converse")
+
+    assert _answerer(_FakeBedrock(exception=error), tmp_path).answer("q", "ctx") == OFFLINE_MESSAGE
+    assert month_spend(db_path=str(tmp_path / "spend.db")) > 0
+
+
+def test_a_ledger_failure_after_a_successful_call_still_returns_the_answer(tmp_path, monkeypatch):
+    from rag import bedrock as bedrock_module
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(bedrock_module, "settle", boom)
+
+    assert _answerer(_FakeBedrock([_text_response("fine")]), tmp_path).answer("q", "ctx") == "fine"

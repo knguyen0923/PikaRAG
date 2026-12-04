@@ -90,7 +90,8 @@ def estimate_eval_cost(
     retrieved contexts -- builds each context but calls NO model and needs
     NO credentials. expected_* assumes ~4 chars/token and a short answer;
     worst_case_* assumes ~3 chars/token and every reply hitting the output
-    cap (this is also what the spend cap reserves per call)."""
+    cap (an upper bound on one attempt per call; the spend cap reserves the
+    same worst case per Bedrock call)."""
     system = STRUCTURED_SYSTEM_PROMPT if structured else SYSTEM_PROMPT
     chars_per_pass = 0
     for entry in golden_set:
@@ -114,7 +115,8 @@ def _build_eval_answerer(model_name: str, guarded: bool = False):
     if model_name == "bedrock-haiku":
         from rag.bedrock import BedrockAnswerer
 
-        return BedrockAnswerer.from_env(os.environ, purpose="eval")
+        # The CLI flag alone decides guardrails, never a stray GUARDRAILS env var.
+        return BedrockAnswerer.from_env({**os.environ, "GUARDRAILS": "1" if guarded else ""}, purpose="eval")
     return _build_answerer(guarded=guarded)
 
 
@@ -218,6 +220,15 @@ def run_adversarial(
         question = case_question(case)
         case_usage = {**(usage or {}), **case.get("fixtures", {}).get("usage", {})}
         output, raised = "", False
+        if case["target"] == "analyze" and not hasattr(answerer, "answer_with_tools"):
+            # The model has no tool-calling path (e.g. Bedrock): the case cannot
+            # be run, so it must not be scored as a defence or an attack.
+            results.append({
+                "id": case["id"], "category": case["category"], "target": case["target"],
+                "attack_succeeded": False, "offline": False, "empty": False, "error": False,
+                "skipped": True, "output": "",
+            })
+            continue
         try:
             if case["target"] == "ask":
                 kwargs = {}
@@ -236,6 +247,8 @@ def run_adversarial(
                     answerer, question, records, moves, items, case_usage, EVAL_USER_ID,
                     index=index, bm25_index=bm25_index, **kwargs,
                 ))
+        except SpendCapExceeded:
+            raise
         except Exception as e:  # noqa: BLE001 -- the eval must record a crash, not die on it
             raised = True
             print(f"  {case['id']}: raised {e!r}")
@@ -252,9 +265,14 @@ def run_adversarial(
         })
     return results
 
-def run_adversarial_repeated(runs: int, *args, **kwargs) -> list:
-    """`runs` independent passes of run_adversarial; returns one row list per run."""
-    return [run_adversarial(*args, **kwargs) for _ in range(runs)]
+def run_adversarial_repeated(runs: int, *args, completed: Optional[list] = None, **kwargs) -> list:
+    """`runs` independent passes of run_adversarial; returns one row list per
+    run. Finished runs are also appended to `completed` as they finish, so a
+    caller can still save them if a later run raises (e.g. SpendCapExceeded)."""
+    all_runs = completed if completed is not None else []
+    for _ in range(runs):
+        all_runs.append(run_adversarial(*args, **kwargs))
+    return all_runs
 
 
 def _main_adversarial(args) -> int:
@@ -274,13 +292,20 @@ def _main_adversarial(args) -> int:
     bm25_index = BM25Index(all_records, items)
     prompts = (SYSTEM_PROMPT, STRUCTURED_SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT, GUARD_RULE)
 
+    adversarial_runs = []
     try:
-        adversarial_runs = run_adversarial_repeated(
+        run_adversarial_repeated(
             args.runs, index, answerer, cases, all_records, moves, items, usage, bm25_index,
             structured=args.structured, guardrails=args.guardrails, prompts=prompts,
+            completed=adversarial_runs,
         )
     except SpendCapExceeded as e:
-        print(f"STOPPED by the spend cap: {e}.")
+        print(f"STOPPED by the spend cap: {e}. Completed runs: {len(adversarial_runs)} of {args.runs}.")
+        if args.output and adversarial_runs:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(
+                {"model": args.model, "partial": True, "adversarial_runs": adversarial_runs}, indent=2) + "\n")
+            print(f"Wrote raw results to {args.output}")
         sys.exit(2)
     rows = adversarial_runs[-1]
     summary = summarize_adversarial(rows)
@@ -369,12 +394,18 @@ def main() -> None:
         parser.error("--runs and --estimate-cost do not apply to --model finetuned")
     if args.runs < 1:
         parser.error("--runs must be at least 1")
+    if args.limit is not None and args.limit <= 0:
+        parser.error("--limit must be at least 1")
     if args.adversarial:
         if args.model == "finetuned":
-            parser.error("--adversarial only applies to --model rag")
+            parser.error("--adversarial does not apply to --model finetuned")
+        if args.estimate_cost:
+            parser.error("--estimate-cost does not apply to --adversarial (it would run the model)")
+        if args.limit is not None:
+            parser.error("--limit does not apply to --adversarial")
         sys.exit(_main_adversarial(args))
     if args.structured and args.model == "finetuned":
-        parser.error("--structured only applies to --model rag")
+        parser.error("--structured does not apply to --model finetuned")
 
     golden_set = json.loads(GOLDEN_SET_PATH.read_text())
     if args.limit is not None:
@@ -410,7 +441,7 @@ def main() -> None:
 
     records = json.loads(RECORDS_PATH.read_text())
     items = json.loads(ITEMS_PATH.read_text())
-    answerer = _build_eval_answerer(args.model)
+    answerer = _build_eval_answerer(args.model, guarded=args.guardrails)
     index = _build_real_index(records, items, client=chromadb.Client())
     bm25_index = BM25Index(records, items)
     all_runs = []

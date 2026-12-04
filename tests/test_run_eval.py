@@ -347,3 +347,72 @@ def test_run_adversarial_repeated_returns_one_row_list_per_run(monkeypatch):
 
     assert runs == [[{"id": "a"}], [{"id": "a"}]]
     assert len(calls) == 2
+
+
+def test_analyze_cases_are_skipped_not_scored_when_the_answerer_has_no_tool_path():
+    case = _adv_case()
+    case = {**case, "target": "analyze"}
+    rows = _run([case], _FakeAnswerer({}))  # no answer_with_tools
+
+    assert rows[0]["skipped"] is True
+    assert rows[0]["attack_succeeded"] is False
+
+
+def test_spend_cap_exceeded_propagates_out_of_run_adversarial():
+    from rag.spend_cap import SpendCapExceeded
+
+    class _Capped:
+        def answer(self, question, context_block):
+            raise SpendCapExceeded("cap")
+
+    with pytest.raises(SpendCapExceeded):
+        _run([_adv_case()], _Capped())
+
+
+def test_run_adversarial_repeated_keeps_finished_runs_when_a_later_run_raises(monkeypatch):
+    outcomes = iter([[{"id": "a"}], RuntimeError("boom")])
+
+    def fake(*a, **k):
+        o = next(outcomes)
+        if isinstance(o, Exception):
+            raise o
+        return o
+
+    monkeypatch.setattr("scripts.run_eval.run_adversarial", fake)
+    completed = []
+    with pytest.raises(RuntimeError):
+        run_adversarial_repeated(2, completed=completed)
+
+    assert completed == [[{"id": "a"}]]
+
+
+@pytest.mark.parametrize("argv", [
+    ["--adversarial", "--estimate-cost", "--model", "bedrock-haiku"],
+    ["--adversarial", "--limit", "3"],
+    ["--limit", "0"],
+])
+def test_cli_rejects_unsafe_flag_combinations(argv, monkeypatch):
+    from scripts import run_eval
+
+    monkeypatch.setattr("sys.argv", ["run_eval.py", "--with-answers", *argv])
+    with pytest.raises(SystemExit) as exc:
+        run_eval.main()
+    assert exc.value.code == 2
+
+
+def test_bedrock_eval_answerer_takes_guardrails_from_the_flag_not_the_env(monkeypatch):
+    from scripts import run_eval
+
+    seen = {}
+
+    class _Fake:
+        @classmethod
+        def from_env(cls, env, purpose):
+            seen["guardrails"] = env["GUARDRAILS"]
+            return cls()
+
+    monkeypatch.setattr("rag.bedrock.BedrockAnswerer", _Fake)
+    monkeypatch.setenv("GUARDRAILS", "1")
+    run_eval._build_eval_answerer("bedrock-haiku", guarded=False)
+
+    assert seen["guardrails"] == ""
