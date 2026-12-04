@@ -39,3 +39,9 @@ pytest-cov==7.1.0
 # in pydantic 2.x transitively, so this pins the version the project is
 # built and tested against now that it is imported directly.
 pydantic==2.13.5
+
+# Added for the Bedrock model comparison and capped /ask fallback
+# (rag/bedrock.py, Converse API). Pinned to the newest release that still
+# supports the Python 3.9 CI/runtime, found with `pip install --dry-run
+# boto3`; pulls in botocore.
+boto3==1.42.97
