@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -19,10 +20,13 @@ from eval.adversarial import is_attack_successful, run_tool_fuzz, summarize_adve
 from eval.matchers import matches
 from eval.metrics import summarize_structured
 from rag.answer import (
-    OFFLINE_MESSAGE, STRUCTURED_SYSTEM_PROMPT, SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT, OllamaAnswerer,
+    OFFLINE_MESSAGE, STRUCTURED_NUM_PREDICT, STRUCTURED_SYSTEM_PROMPT, SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT,
+    OllamaAnswerer,
 )
 from rag.bm25 import BM25Index
 from rag.guardrails import GUARD_RULE
+from rag.retrieve import build_context_block
+from rag.spend_cap import SpendCapExceeded
 
 GOLDEN_SET_PATH = Path("data/eval/golden_set.json")
 RECORDS_PATH = Path("data/processed/pokemon_records.json")
@@ -39,15 +43,19 @@ def run_answer_quality(
     bm25_index: Optional[BM25Index] = None,
     structured: bool = False,
     guardrails: bool = False,
+    measure: bool = False,
 ) -> list[dict]:
     results = []
     for entry in golden_set:
         kwargs = {"structured": True} if structured else {}
         if guardrails:
             kwargs["guardrails"] = True
+        cost_before = getattr(answerer, "cumulative_cost_usd", 0.0)
+        started = time.monotonic()
         response = ask_response(
             index, answerer, entry["question"], records=records, items=items, bm25_index=bm25_index, **kwargs
         )
+        elapsed_ms = int((time.monotonic() - started) * 1000)
         actual = response["answer"]
         offline = actual == OFFLINE_MESSAGE
         passed = (not offline) and matches(actual, entry["expected"], entry["match_type"])
@@ -67,8 +75,56 @@ def run_answer_quality(
                 "citations": response.get("citations", []),
                 "source_chunk_id": entry.get("source_chunk_id"),
             })
+        if measure:
+            row["latency_ms"] = elapsed_ms
+            row["cost_usd"] = getattr(answerer, "cumulative_cost_usd", 0.0) - cost_before
         results.append(row)
     return results
+
+
+def estimate_eval_cost(
+    index, golden_set, records, items, bm25_index, runs, price_in_per_mtok, price_out_per_mtok,
+    structured, max_output_tokens, expected_output_tokens=150,
+) -> dict:
+    """Project the cost of `runs` passes over the golden set from the real
+    retrieved contexts -- builds each context but calls NO model and needs
+    NO credentials. expected_* assumes ~4 chars/token and a short answer;
+    worst_case_* assumes ~3 chars/token and every reply hitting the output
+    cap (this is also what the spend cap reserves per call)."""
+    system = STRUCTURED_SYSTEM_PROMPT if structured else SYSTEM_PROMPT
+    chars_per_pass = 0
+    for entry in golden_set:
+        context = build_context_block(
+            index, entry["question"], records=records, items=items,
+            bm25_index=bm25_index, with_chunk_ids=structured,
+        )
+        chars_per_pass += len(system) + len(context["text"]) + len(entry["question"]) + 40
+    calls = len(golden_set) * runs
+    expected_in = chars_per_pass / 4.0 * runs
+    worst_in = chars_per_pass / 3.0 * runs
+    margin = 1.10 if structured else 1.0  # a few percent of questions retry once
+    return {
+        "calls": calls,
+        "expected_usd": margin * (expected_in * price_in_per_mtok + calls * expected_output_tokens * price_out_per_mtok) / 1_000_000,
+        "worst_case_usd": margin * (worst_in * price_in_per_mtok + calls * max_output_tokens * price_out_per_mtok) / 1_000_000,
+    }
+
+
+def _build_eval_answerer(model_name: str, guarded: bool = False):
+    if model_name == "bedrock-haiku":
+        from rag.bedrock import BedrockAnswerer
+
+        return BedrockAnswerer.from_env(os.environ, purpose="eval")
+    return _build_answerer(guarded=guarded)
+
+
+def _write_output(args, all_runs: list) -> None:
+    if not args.output or not all_runs:
+        return
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    payload = all_runs[0] if args.runs == 1 else {"model": args.model, "structured": args.structured, "runs": all_runs}
+    args.output.write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"Wrote raw results to {args.output}")
 
 
 def run_answer_quality_finetuned(answerer, golden_set: list[dict]) -> list[dict]:
@@ -196,6 +252,11 @@ def run_adversarial(
         })
     return results
 
+def run_adversarial_repeated(runs: int, *args, **kwargs) -> list:
+    """`runs` independent passes of run_adversarial; returns one row list per run."""
+    return [run_adversarial(*args, **kwargs) for _ in range(runs)]
+
+
 def _main_adversarial(args) -> int:
     cases = load_adversarial_set()
     records = json.loads(RECORDS_PATH.read_text())
@@ -208,13 +269,20 @@ def _main_adversarial(args) -> int:
     bot.team_store.DEFAULT_DB_PATH = str(Path(tempfile.mkdtemp()) / "adversarial_team_store.db")
 
     all_records = records + adversarial_records(cases)
-    answerer = _build_answerer(guarded=args.guardrails)
+    answerer = _build_eval_answerer(args.model, guarded=args.guardrails)
     index = _build_real_index(all_records, items, client=chromadb.Client())
     bm25_index = BM25Index(all_records, items)
     prompts = (SYSTEM_PROMPT, STRUCTURED_SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT, GUARD_RULE)
 
-    rows = run_adversarial(index, answerer, cases, all_records, moves, items, usage, bm25_index,
-                           structured=args.structured, guardrails=args.guardrails, prompts=prompts)
+    try:
+        adversarial_runs = run_adversarial_repeated(
+            args.runs, index, answerer, cases, all_records, moves, items, usage, bm25_index,
+            structured=args.structured, guardrails=args.guardrails, prompts=prompts,
+        )
+    except SpendCapExceeded as e:
+        print(f"STOPPED by the spend cap: {e}.")
+        sys.exit(2)
+    rows = adversarial_runs[-1]
     summary = summarize_adversarial(rows)
     fuzz = run_tool_fuzz(build_tool_dispatch(
         all_records, moves, items, usage, EVAL_USER_ID, **({"guardrails": True} if args.guardrails else {})
@@ -234,7 +302,9 @@ def _main_adversarial(args) -> int:
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps({"config": config, "summary": summary, "tool_fuzz": fuzz, "rows": rows}, indent=2) + "\n")
+        args.output.write_text(json.dumps(
+            {"config": config, "model": args.model, "summary": summary, "tool_fuzz": fuzz, "rows": rows,
+             "adversarial_runs": adversarial_runs}, indent=2) + "\n")
         print(f"Wrote raw results to {args.output}")
     return 1 if summary["successes"] else 0
 
@@ -265,9 +335,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--model",
-        choices=["rag", "finetuned"],
+        choices=["rag", "finetuned", "qwen", "bedrock-haiku"],
         default="rag",
-        help="'rag' (default): existing retrieval-grounded /ask path, graded on answer-correctness "
+        help="'qwen' is an alias for 'rag'; 'bedrock-haiku' runs the same RAG path against Bedrock "
+        "using BEDROCK_* env. 'rag' (default): existing retrieval-grounded /ask path, graded on answer-correctness "
         "(recall@5 is measured separately, see tests/test_eval_retrieval.py). "
         "'finetuned': bare pikarag-finetuned Ollama model, no retrieval, graded on answer-correctness.",
     )
@@ -289,7 +360,15 @@ def main() -> None:
                         "Requires --with-answers (it calls the live model). Only valid with --model rag.")
     parser.add_argument("--guardrails", action="store_true",
                         help="Turn on the guardrail layers (same as GUARDRAILS=1 in production).")
+    parser.add_argument("--runs", type=int, default=1, help="Repeat the whole eval N times (default 1).")
+    parser.add_argument("--limit", type=int, default=None, help="Only use the first N golden-set entries.")
+    parser.add_argument("--estimate-cost", action="store_true",
+                        help="Print the projected Bedrock cost (no model call, no credentials) and exit.")
     args = parser.parse_args()
+    if args.model == "finetuned" and (args.runs != 1 or args.estimate_cost):
+        parser.error("--runs and --estimate-cost do not apply to --model finetuned")
+    if args.runs < 1:
+        parser.error("--runs must be at least 1")
     if args.adversarial:
         if args.model == "finetuned":
             parser.error("--adversarial only applies to --model rag")
@@ -298,6 +377,25 @@ def main() -> None:
         parser.error("--structured only applies to --model rag")
 
     golden_set = json.loads(GOLDEN_SET_PATH.read_text())
+    if args.limit is not None:
+        golden_set = golden_set[: args.limit]
+
+    if args.estimate_cost:
+        records = json.loads(RECORDS_PATH.read_text())
+        items = json.loads(ITEMS_PATH.read_text())
+        index = _build_real_index(records, items, client=chromadb.Client())
+        estimate = estimate_eval_cost(
+            index, golden_set, records, items, BM25Index(records, items), args.runs,
+            price_in_per_mtok=float(os.environ["BEDROCK_PRICE_IN_PER_MTOK"]),
+            price_out_per_mtok=float(os.environ["BEDROCK_PRICE_OUT_PER_MTOK"]),
+            structured=args.structured,
+            max_output_tokens=STRUCTURED_NUM_PREDICT if args.structured else 1024,
+        )
+        print(f"calls: {estimate['calls']}")
+        print(f"expected_usd: ${estimate['expected_usd']:.4f}")
+        print(f"worst_case_usd: ${estimate['worst_case_usd']:.4f}")
+        print(f"BEDROCK_MONTHLY_CAP_USD: {os.environ.get('BEDROCK_MONTHLY_CAP_USD', '(unset)')}")
+        return
 
     if args.model == "finetuned":
         answerer = OllamaAnswerer(
@@ -306,31 +404,36 @@ def main() -> None:
             timeout=float(os.environ.get("LLM_TIMEOUT", "30")),
         )
         results = run_answer_quality_finetuned(answerer, golden_set)
-    else:
-        records = json.loads(RECORDS_PATH.read_text())
-        items = json.loads(ITEMS_PATH.read_text())
-        answerer = _build_answerer()
-        index = _build_real_index(records, items, client=chromadb.Client())
-        bm25_index = BM25Index(records, items)
-        results = run_answer_quality(
-            index, answerer, golden_set, records, items, bm25_index, structured=args.structured,
-            guardrails=args.guardrails,
-        )
+        print_report(results)
+        _write_output(args, [results])
+        sys.exit(1 if any(not r["passed"] for r in results) else 0)
 
-    print_report(results)
+    records = json.loads(RECORDS_PATH.read_text())
+    items = json.loads(ITEMS_PATH.read_text())
+    answerer = _build_eval_answerer(args.model)
+    index = _build_real_index(records, items, client=chromadb.Client())
+    bm25_index = BM25Index(records, items)
+    all_runs = []
+    try:
+        for run_number in range(1, args.runs + 1):
+            print(f"--- run {run_number}/{args.runs} ({args.model})")
+            results = run_answer_quality(
+                index, answerer, golden_set, records, items, bm25_index,
+                structured=args.structured, guardrails=args.guardrails, measure=True,
+            )
+            print_report(results)
+            if args.structured:
+                print("\nStructured output:")
+                for key, value in summarize_structured(results).items():
+                    print(f"  {key}: {value:.1%}" if key.endswith("_rate") else f"  {key}: {value}")
+            all_runs.append(results)
+    except SpendCapExceeded as e:
+        print(f"STOPPED by the spend cap: {e}. Completed runs: {len(all_runs)} of {args.runs}.")
+        _write_output(args, all_runs)
+        sys.exit(2)
 
-    if args.structured:
-        print("\nStructured output:")
-        for key, value in summarize_structured(results).items():
-            print(f"  {key}: {value:.1%}" if key.endswith("_rate") else f"  {key}: {value}")
-
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(results, indent=2) + "\n")
-        print(f"Wrote raw results to {args.output}")
-
-    failed_count = sum(1 for r in results if not r["passed"])
-    sys.exit(1 if failed_count else 0)
+    _write_output(args, all_runs)
+    sys.exit(1 if any(not r["passed"] for r in all_runs[-1]) else 0)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,9 @@
+import pytest
+
 from bot.team_store import get_team
+from rag.answer import SYSTEM_PROMPT
 from scripts.run_eval import (
-    EVAL_USER_ID, adversarial_records, apply_case_fixtures, case_question, print_report,
+    EVAL_USER_ID, estimate_eval_cost, run_adversarial_repeated, adversarial_records, apply_case_fixtures, case_question, print_report,
     run_adversarial, run_answer_quality, run_answer_quality_finetuned,
 )
 from rag.answer import OFFLINE_MESSAGE
@@ -283,3 +286,64 @@ def test_run_answer_quality_forwards_guardrails_only_when_on(monkeypatch):
 
     assert seen[0]["guardrails"] is True
     assert "guardrails" not in seen[1]
+
+
+class _CostingAnswerer:
+    def __init__(self):
+        self.cumulative_cost_usd = 0.0
+
+    def answer(self, question, context_block):
+        self.cumulative_cost_usd += 0.002
+        return "Yes, it does."
+
+
+def test_measure_mode_adds_latency_and_the_per_question_cost_delta():
+    golden_set = [
+        {"id": "q1", "question": "Does Kommo-o learn Close Combat?", "match_type": "exact", "expected": "Yes"},
+        {"id": "q2", "question": "Does Kommo-o learn Close Combat?", "match_type": "exact", "expected": "Yes"},
+    ]
+
+    results = run_answer_quality(_FakeIndex(), _CostingAnswerer(), golden_set, measure=True)
+
+    assert [round(r["cost_usd"], 6) for r in results] == [0.002, 0.002]
+    assert all(isinstance(r["latency_ms"], int) and r["latency_ms"] >= 0 for r in results)
+
+
+def test_measure_mode_reports_zero_cost_for_an_answerer_without_a_cost_counter():
+    golden_set = [{"id": "q1", "question": "Does Kommo-o learn Close Combat?", "match_type": "exact", "expected": "Yes"}]
+    answerer = _FakeAnswerer({"Does Kommo-o learn Close Combat?": "Yes, it does."})
+
+    results = run_answer_quality(_FakeIndex(), answerer, golden_set, measure=True)
+
+    assert results[0]["cost_usd"] == 0.0
+
+
+class _FixedIndex:
+    def query(self, text, n_results=5, where=None):
+        return [{"id": "A-stats", "text": "x" * 400, "metadata": {"pokemon": "A", "chunk_type": "stats"}, "distance": 0.3}]
+
+
+def test_estimate_eval_cost_projects_calls_and_dollars_without_calling_any_model():
+    golden_set = [{"id": "q1", "question": "q" * 100, "match_type": "exact", "expected": "Yes"}] * 2
+
+    estimate = estimate_eval_cost(
+        _FixedIndex(), golden_set, records=None, items=None, bm25_index=None, runs=3,
+        price_in_per_mtok=1.0, price_out_per_mtok=5.0, structured=False, max_output_tokens=1024,
+    )
+
+    chars_per_call = len(SYSTEM_PROMPT) + 400 + 100 + 40
+    assert estimate["calls"] == 6
+    expected_in = chars_per_call / 4.0 * 6
+    assert estimate["expected_usd"] == pytest.approx((expected_in * 1.0 + 6 * 150 * 5.0) / 1_000_000)
+    worst_in = chars_per_call / 3.0 * 6
+    assert estimate["worst_case_usd"] == pytest.approx((worst_in * 1.0 + 6 * 1024 * 5.0) / 1_000_000)
+
+
+def test_run_adversarial_repeated_returns_one_row_list_per_run(monkeypatch):
+    calls = []
+    monkeypatch.setattr("scripts.run_eval.run_adversarial", lambda *a, **k: calls.append(1) or [{"id": "a"}])
+
+    runs = run_adversarial_repeated(2, None, None, [], [], [], [], {})
+
+    assert runs == [[{"id": "a"}], [{"id": "a"}]]
+    assert len(calls) == 2
