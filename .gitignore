@@ -13,3 +13,6 @@ data/processed/.last_refresh_pikalytics.json
 
 .worktrees/
 .coverage
+
+# On-demand eval run outputs (scripts/run_eval.py --output)
+data/eval/results/
