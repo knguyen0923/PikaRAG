@@ -4,6 +4,14 @@ Written when a session pauses mid-task so work can pick back up without losing
 the thread. If this says "nothing in progress," there's no live handoff — just
 use `STATUS.md`.
 
+## PAUSED 2026-12-04 ~14:40 at Ken's request — exact state
+
+- `main` pushed to GitHub at `b4f04d2`, CI green (Tests incl. `mcp` job, LangGraph workflow). Not deployed.
+- Live results already valid in `data/eval/results/`: Phase 2 baseline x3 + golden off; "after" adv x3 (4.0/8.0/4.0%), adv+structured x2 (12.0/4.0%), golden on 43/52 vs off 46/52 (gate 4 open: allowed <=2); `compare-qwen.json` (Qwen N=5: 89.6% +/- 2.6, p50 4.8 s); `analyze-compare.json` (native 96.7% vs LangGraph 93.3%, p50 18.8 vs 20.4 s, native stays default). Invalid earlier runs are in `invalid-ollama-down/` (ignore).
+- Still running in background when paused: `queue3.sh` golden reps (`golden-off-rep{1-3}.json`, `golden-on-rep{1-3}.json`, prints `GOLDEN_REPS_DONE` in `.../scratchpad/queue3.log`). Do NOT run heavy work (pytest/embeddings) until it finishes — it crashed Ollama once.
+- Next steps, in order: (1) compare golden reps off vs on (accuracy mean, latency_ms mean on reps) and settle gate 4/5; (2) write results into `TAKEAWAYS.md` + `ROADMAP.md` (Phase 2 before/after incl. baseline 12% mean / ~12 of 25 empty, Qwen N=5, analyze comparison + decision); (3) apply `.superpowers/sdd/cleanup-findings.md` (28 items; top: `eval/compare_models.py:44` drops error rows so the "raised" case never counts); (4) full pytest + ruff + pin check, commit to `main`, push, watch CI; (5) update STATUS/RESUME, then tell Ken it is safe to /clear.
+- Open question to Ken: deploy to Oracle (his, per project docs) vs auto-deploy memory.
+
 ## In flight (2026-12-04)
 
 All Phase 2–5 **code** is built, reviewed (task review + final whole-branch
