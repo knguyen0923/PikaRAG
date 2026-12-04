@@ -26,7 +26,7 @@ from bot.commands.team import (
     TeamView,
     ViewTeamButtonView,
     finalize_import,
-    format_team_block,
+    team_context,
     prepare_import,
     scout_response,
     view_team_response,
@@ -147,11 +147,7 @@ def build_client(
     async def ask(interaction: discord.Interaction, question: str) -> None:
         await interaction.response.defer()
         user_id = interaction.user.id
-        team_blocks = [
-            format_team_block(get_team(user_id, "mine"), "Your team", **team_kwargs),
-            format_team_block(get_team(user_id, "opponent"), "Opponent's team", **team_kwargs),
-        ]
-        extra_context = "\n\n".join(block for block in team_blocks if block) or None
+        extra_context = team_context(user_id, **team_kwargs)
         start_time = time.monotonic()
         # Only passed when the flag is on, so the default path's call is
         # unchanged from before structured mode existed.

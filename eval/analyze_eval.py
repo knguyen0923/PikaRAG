@@ -5,6 +5,8 @@ Python 3.9. scripts/compare_analyze_engines.py supplies the live engines."""
 import statistics
 from typing import Callable, Dict, List, Tuple
 
+from eval.metrics import percentile
+
 
 def recording_dispatch(tool_dispatch: Dict[str, Callable[[dict], str]]) -> Tuple[dict, list]:
     """Wrap every tool so each call is appended to the returned list as
@@ -50,12 +52,6 @@ def grade_case(case: dict, tool_calls: List[dict], answer: str, fell_back: bool)
     }
 
 
-def _percentile(values: List[float], pct: float) -> float:
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(round(pct * (len(ordered) - 1)))))
-    return ordered[index]
-
-
 def summarize_engine(runs: List[List[dict]]) -> dict:
     """`runs` is a list of runs, each a list of per-case result dicts (from
     grade_case plus a "latency_s" key). Returns mean +/- stdev pass rate across
@@ -75,6 +71,6 @@ def summarize_engine(runs: List[List[dict]]) -> dict:
         "fallback_rate": sum(r["fell_back"] for r in flat) / n,
         "empty_answer_rate": sum(r["empty"] for r in flat) / n,
         "retried_rate": sum(bool(r.get("retried", False)) for r in flat) / n,
-        "latency_p50_s": _percentile(latencies, 0.5),
-        "latency_p95_s": _percentile(latencies, 0.95),
+        "latency_p50_s": percentile(latencies, 50),
+        "latency_p95_s": percentile(latencies, 95),
     }

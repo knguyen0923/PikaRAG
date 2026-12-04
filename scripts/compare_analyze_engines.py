@@ -1,6 +1,9 @@
 """On-demand: run the /analyze tool-use eval on one or both engines against
 the live Ollama model. Not run in CI (no Ollama access).
 
+Compares the default (guardrails OFF) configuration only; the GUARDRAILS=1
+production setup is not covered.
+
 Usage (needs LLM_HOST; the langgraph engine needs the Python >= 3.10 env):
   PYTHONPATH=. LLM_HOST=localhost:11434 LLM_TIMEOUT=90 \
     python scripts/compare_analyze_engines.py --engines native --runs 3 \

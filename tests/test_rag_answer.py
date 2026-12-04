@@ -454,3 +454,25 @@ def test_chat_step_returns_none_on_a_network_failure():
     answerer = OllamaAnswerer(host="h:11434", client=client)
 
     assert answerer.chat_step([{"role": "user", "content": "q"}]) is None
+
+
+def test_answer_think_knob_is_off_by_default_and_sets_think_false_when_asked(monkeypatch):
+    import rag.answer as answer_module
+
+    sent = []
+
+    class _Client:
+        def post(self, url, json=None, timeout=None):
+            sent.append(json)
+
+            class _R:
+                def raise_for_status(self): pass
+                def json(self): return {"message": {"content": "ok"}}
+            return _R()
+
+    answerer = answer_module.OllamaAnswerer(host="h:1", client=_Client())
+    monkeypatch.delenv("ANSWER_THINK", raising=False)
+    answerer.answer("q", "ctx")
+    monkeypatch.setenv("ANSWER_THINK", "off")
+    answerer.answer("q", "ctx")
+    assert "think" not in sent[0] and sent[1]["think"] is False

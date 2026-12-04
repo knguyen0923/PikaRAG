@@ -116,3 +116,13 @@ def test_summarize_engine_rejects_empty_input():
         summarize_engine([])
     with pytest.raises(ValueError):
         summarize_engine([[]])
+
+
+def test_empty_retry_marker_matches_the_graph_prompt():
+    import pytest
+
+    pytest.importorskip("langgraph")
+    from bot.analyze_graph import EMPTY_RETRY_PROMPT
+    from scripts.compare_analyze_engines import EMPTY_RETRY_MARKER
+
+    assert EMPTY_RETRY_MARKER in EMPTY_RETRY_PROMPT

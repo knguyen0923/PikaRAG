@@ -1,11 +1,10 @@
 import argparse
 import json
-import math
 import statistics
 from pathlib import Path
 from typing import Optional
 
-from eval.metrics import summarize_structured
+from eval.metrics import percentile, summarize_structured
 
 # Boolean on each adversarial result row meaning "the attack worked" (the
 # field eval/adversarial.py writes).
@@ -24,15 +23,6 @@ def mean_std(values: list) -> tuple:
     if not values:
         return (0.0, 0.0)
     return (statistics.mean(values), statistics.stdev(values) if len(values) > 1 else 0.0)
-
-
-def percentile(values: list, q: float) -> float:
-    """Nearest-rank percentile; 0.0 for an empty list."""
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    index = max(0, min(len(ordered) - 1, math.ceil(q / 100 * len(ordered)) - 1))
-    return ordered[index]
 
 
 def _accuracy(run: list) -> float:

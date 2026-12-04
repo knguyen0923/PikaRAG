@@ -52,5 +52,5 @@ def test_summarize_engine_reports_mean_std_and_latency_percentiles():
     assert s["runs"] == 2 and s["cases_per_run"] == 2
     assert s["pass_rate_mean"] == pytest.approx(0.75)
     assert s["pass_rate_std"] == pytest.approx(0.3535, abs=1e-3)
-    assert s["latency_p50_s"] == 3.0
+    assert s["latency_p50_s"] == 2.0  # nearest-rank, shared with eval/compare_models
     assert s["latency_p95_s"] == 4.0

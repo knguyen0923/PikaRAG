@@ -1,46 +1,15 @@
-from typing import Optional
 
 import discord
 
 from bot.pokemon_lookup import find_record, format_with_suggestions, suggest_names
 from bot.pokepaste import parse_pokepaste, PokepasteParseError
+from bot.team_format import format_team_block, team_context  # noqa: F401  (re-exported)
 from bot.team_store import get_team, merge_scout, store_team
 from damage_calc.data.natures import get_nature_modifiers
 from damage_calc.data.type_chart import ALL_TYPES
-from rag.guardrails import sanitize_field
 
 _SIDE_LABELS = {"mine": "Your team", "opponent": "Opponent's team"}
 _POSSESSIVE_LABELS = {"mine": "your", "opponent": "the opponent's"}
-
-
-def _identity(value):
-    return value
-
-
-def format_team_block(team: list, label: str, sanitize: bool = False) -> str:
-    if not team:
-        return ""
-    clean = sanitize_field if sanitize else _identity
-    lines = [f"{label}:"]
-    for member in team:
-        item = f" @ {clean(member['item'])}" if member["item"] else ""
-        ability = f" ({clean(member['ability'])})" if member["ability"] else ""
-        tera = f" -- Tera {clean(member['tera_type'])}" if member["tera_type"] else ""
-        moves = ", ".join(clean(m) for m in member["moves"]) if member["moves"] else "no known moves"
-        lines.append(f"- {clean(member['species'])}{item}{ability}{tera} -- {clean(member['nature'])} -- {moves}")
-    return "\n".join(lines)
-
-
-def team_context(user_id: int, sanitize: bool = False) -> Optional[str]:
-    """The stored-team text /ask prepends as extra_context (both sides, blank
-    when nothing is stored). Mirrors the inline join in bot/main.py's /ask
-    handler -- keep the two in sync; used by the adversarial eval harness."""
-    kwargs = {"sanitize": True} if sanitize else {}
-    blocks = [
-        format_team_block(get_team(user_id, "mine"), "Your team", **kwargs),
-        format_team_block(get_team(user_id, "opponent"), "Opponent's team", **kwargs),
-    ]
-    return "\n\n".join(block for block in blocks if block) or None
 
 
 def view_team_response(user_id: int, side: str) -> str:

@@ -4,7 +4,7 @@ from typing import Callable, Optional
 
 from bot.commands.ask import MAX_QUESTION_LENGTH, ask_response, ask_response_async
 from bot.commands.calc import calc_response
-from bot.commands.team import format_team_block
+from bot.team_format import format_team_block
 from bot.pokemon_lookup import find_record, usage_for_record
 from bot.team_store import get_team
 from bot.tool_guard import ToolArgumentError, validate_tool_arguments
@@ -174,8 +174,9 @@ async def analyze_response_async(
     is single-turn)."""
     if guardrails and len(question) > MAX_QUESTION_LENGTH:
         return f"That question is too long ({len(question)} characters) -- please keep it under {MAX_QUESTION_LENGTH}."
-    dispatch_kwargs = {"guardrails": True} if guardrails else {}
-    tool_dispatch = build_tool_dispatch(records, moves, items, usage, user_id, **dispatch_kwargs)
+    # Passed only when the flag is on, so default calls are unchanged.
+    ask_kwargs = {"guardrails": True} if guardrails else {}
+    tool_dispatch = build_tool_dispatch(records, moves, items, usage, user_id, **ask_kwargs)
     global _graph_unavailable
     if engine == "langgraph" and not _graph_unavailable:
         run_graph = None
@@ -185,7 +186,6 @@ async def analyze_response_async(
             _graph_unavailable = True
             print(f"ANALYZE_ENGINE=langgraph unavailable ({e!r}); using the native engine")
         if run_graph is not None:
-            ask_kwargs = {"guardrails": True} if guardrails else {}
             graph_kwargs = {"system_prompt": answerer.tools_system_prompt()} if guardrails else {}
 
             def fallback() -> str:
@@ -210,7 +210,6 @@ async def analyze_response_async(
     )
 
     if answer == MALFORMED_TOOL_CALL_MESSAGE:
-        ask_kwargs = {"guardrails": True} if guardrails else {}
         result = await ask_response_async(
             index, answerer, question, records=records, items=items, bm25_index=bm25_index, **ask_kwargs
         )

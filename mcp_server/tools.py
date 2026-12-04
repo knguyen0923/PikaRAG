@@ -1,7 +1,7 @@
 import json
 from typing import Annotated, Any, Dict, List, Optional
 
-from mcp.server.mcpserver.exceptions import ToolError as _ToolError
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from bot.agentic import build_tool_dispatch
@@ -16,9 +16,9 @@ from rag.guardrails import clean_block, filter_output, sanitize_structure
 MAX_RESULTS = 10
 
 
-def _tool_error(message) -> _ToolError:
+def _tool_error(message) -> ToolError:
     """Every error message may echo client input, so it is output-filtered."""
-    return _ToolError(filter_output(str(message)))
+    return ToolError(filter_output(str(message)))
 
 
 class PikaRAGTools:
@@ -50,6 +50,7 @@ class PikaRAGTools:
             raise _tool_error("query must not be empty.")
         if len(query) > MAX_QUESTION_LENGTH:
             raise _tool_error(f"query is too long ({len(query)} characters); keep it under {MAX_QUESTION_LENGTH}.")
+        # The Field annotation enforces this over MCP; the check covers direct calls (tests, scripts).
         if not 1 <= n_results <= MAX_RESULTS:
             raise _tool_error(f"n_results must be between 1 and {MAX_RESULTS}.")
         results = self._search.search(query, n_results=n_results)
@@ -62,6 +63,9 @@ class PikaRAGTools:
         record = find_record(self._context.records, arguments["name"])
         if record is None:
             raise _tool_error(not_found_message(self._context.records, arguments["name"]))
+        # The dispatch repeats the lookup; kept so the MCP tool reuses the exact
+        # function /analyze calls. Guardrails are applied here (_guard, sanitize_structure,
+        # filter_output) rather than via the dispatch's guardrails flag so errors become ToolErrors.
         raw = self._dispatch["get_usage_stats"](arguments)
         try:
             return {"pokemon": record["name"], "usage": sanitize_structure(json.loads(raw))}

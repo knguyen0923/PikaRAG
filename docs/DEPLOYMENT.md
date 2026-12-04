@@ -262,7 +262,7 @@ normal `/ask`, `/analyze`, and a chat message. **Rollback:** remove the line
 and restart -- no code revert needed. Caveat: these defenses reduce but do not
 eliminate prompt injection; treat the bot's output as untrusted text.
 
-### Bedrock fallback (opt-in, Ken only) (`BEDROCK_FALLBACK`)
+### Bedrock fallback (opt-in, owner only) (`BEDROCK_FALLBACK`)
 
 What it does: when the local Ollama LLM is unreachable (its circuit breaker
 reports offline), `/ask` is answered by Claude on Amazon Bedrock instead of
@@ -285,7 +285,9 @@ call using the ledger in `data/spend.db`; once reached, `/ask` returns the
 normal offline message. Also set an AWS Budgets alert as an independent
 backstop.
 
-Note: `data/spend.db` is per machine and per working directory, so the cap is per host (a second deployment or a different checkout has its own ledger). Add an AWS Budgets alarm as the account-wide backstop.
+Note: `data/spend.db` lives in the repository checkout, so the cap is per
+host (a second deployment has its own ledger); the AWS Budgets alert above is
+the account-wide backstop.
 
 Least-privilege IAM policy template (placeholders only; **verify against the
 current AWS IAM / Bedrock docs** before use):
@@ -306,7 +308,7 @@ profile's `inference-profile` ARN and the underlying foundation-model ARNs.
 
 Credentials: either `~/.aws/credentials` for the `pikarag` user, or `AWS_*`
 variables in the systemd `EnvironmentFile`. Creating and installing them is
-Ken's step, never Claude's.
+the owner's step, never Claude's.
 
 Latency caveat: while the Ollama breaker is still CLOSED, each failing request
 waits the full `LLM_TIMEOUT` before falling through to Bedrock (up to 3 times);

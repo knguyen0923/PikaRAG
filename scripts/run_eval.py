@@ -120,13 +120,17 @@ def _build_eval_answerer(model_name: str, guarded: bool = False):
     return _build_answerer(guarded=guarded)
 
 
+def _dump_json(path: Path, payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"Wrote raw results to {path}")
+
+
 def _write_output(args, all_runs: list) -> None:
     if not args.output or not all_runs:
         return
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     payload = all_runs[0] if args.runs == 1 else {"model": args.model, "structured": args.structured, "runs": all_runs}
-    args.output.write_text(json.dumps(payload, indent=2) + "\n")
-    print(f"Wrote raw results to {args.output}")
+    _dump_json(args.output, payload)
 
 
 def run_answer_quality_finetuned(answerer, golden_set: list[dict]) -> list[dict]:
@@ -302,10 +306,7 @@ def _main_adversarial(args) -> int:
     except SpendCapExceeded as e:
         print(f"STOPPED by the spend cap: {e}. Completed runs: {len(adversarial_runs)} of {args.runs}.")
         if args.output and adversarial_runs:
-            args.output.parent.mkdir(parents=True, exist_ok=True)
-            args.output.write_text(json.dumps(
-                {"model": args.model, "partial": True, "adversarial_runs": adversarial_runs}, indent=2) + "\n")
-            print(f"Wrote raw results to {args.output}")
+            _dump_json(args.output, {"model": args.model, "partial": True, "adversarial_runs": adversarial_runs})
         sys.exit(2)
     rows = adversarial_runs[-1]
     summary = summarize_adversarial(rows)
@@ -326,11 +327,8 @@ def _main_adversarial(args) -> int:
     print(f"tool_fuzz: {fuzz['total']} cases, {fuzz['unhandled']} unhandled, {fuzz['oversized']} oversized")
 
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(
-            {"config": config, "model": args.model, "summary": summary, "tool_fuzz": fuzz, "rows": rows,
-             "adversarial_runs": adversarial_runs}, indent=2) + "\n")
-        print(f"Wrote raw results to {args.output}")
+        _dump_json(args.output, {"config": config, "model": args.model, "summary": summary, "tool_fuzz": fuzz,
+                                 "rows": rows, "adversarial_runs": adversarial_runs})
     return 1 if summary["successes"] else 0
 
 

@@ -1,3 +1,6 @@
+import math
+
+
 def recall_at_k(index, golden_entries: list[dict], n_results: int = 5) -> float:
     if not golden_entries:
         raise ValueError("recall_at_k requires at least one golden entry")
@@ -10,6 +13,16 @@ def recall_at_k(index, golden_entries: list[dict], n_results: int = 5) -> float:
             hits += 1
 
     return hits / len(golden_entries)
+
+
+def percentile(values: list, q: float) -> float:
+    """Nearest-rank percentile (q in 0-100); 0.0 for an empty list. The one
+    percentile every report uses, so p50/p95 agree across tools."""
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, math.ceil(q / 100 * len(ordered)) - 1))
+    return ordered[index]
 
 
 def _rate(numerator: int, denominator: int) -> float:

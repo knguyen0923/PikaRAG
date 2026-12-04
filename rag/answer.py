@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Optional
 
 import requests
@@ -91,18 +92,23 @@ class OllamaAnswerer:
         return self._model
 
     def answer(self, question: str, context_block: str) -> str:
+        payload = {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": self._system(SYSTEM_PROMPT)},
+                {"role": "user", "content": f"Context:\n{context_block}\n\nQuestion: {question}"},
+            ],
+            "stream": False,
+            "options": {"num_predict": 1024},
+        }
+        # Eval-only knob (unset in production): ANSWER_THINK=off measures the
+        # unstructured path with thinking disabled.
+        if os.environ.get("ANSWER_THINK", "").strip().lower() == "off":
+            payload["think"] = False
         try:
             response = self._client.post(
                 f"http://{self._host}/api/chat",
-                json={
-                    "model": self._model,
-                    "messages": [
-                        {"role": "system", "content": self._system(SYSTEM_PROMPT)},
-                        {"role": "user", "content": f"Context:\n{context_block}\n\nQuestion: {question}"},
-                    ],
-                    "stream": False,
-                    "options": {"num_predict": 1024},
-                },
+                json=payload,
                 timeout=self._timeout,
             )
             response.raise_for_status()

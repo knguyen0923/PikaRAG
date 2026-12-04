@@ -42,6 +42,7 @@ TOKEN_OVERHEAD = 64
 # be billed, and a hidden retry would be unledgered. Retries happen above this
 # layer (answer_validated / CircuitBreaker), each through its own reservation.
 CLIENT_MAX_ATTEMPTS = 1
+# Multiplier on the reserved worst case; 1 because CLIENT_MAX_ATTEMPTS is 1.
 WORST_CASE_ATTEMPTS = 1
 # ClientError codes meaning the request was rejected before any model work.
 _REJECTED_CODES = frozenset({
