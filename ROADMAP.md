@@ -56,7 +56,7 @@
 
 ## Phase 2 — Prompt-injection guardrails + adversarial eval (2–3 evenings)
 
-**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-2-prompt-injection-guardrails.md`
+**Implementation plan (written 2026-12-03, built 2026-12-04):** `docs/superpowers/plans/2026-12-03-phase-2-prompt-injection-guardrails.md`
 
 **Goal:** Measure attack success rate before and after layered defenses.
 
@@ -83,7 +83,7 @@
 
 ## Phase 3 — Claude on Amazon Bedrock: model comparison + fallback (one weekend, a few dollars)
 
-**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-3-bedrock-comparison.md`
+**Implementation plan (written 2026-12-03, built 2026-12-04):** `docs/superpowers/plans/2026-12-03-phase-3-bedrock-comparison.md`
 
 **Goal:** Compare local Qwen against Claude Haiku on Bedrock over repeated eval runs, and optionally use Bedrock as a capped fallback when Ollama is unreachable.
 
@@ -91,21 +91,24 @@
 
 **Tasks:**
 
-- [ ] Extract an `Answerer` protocol from `OllamaAnswerer` (purely additive: existing call sites keep working).
-- [ ] Add `BedrockAnswerer` using boto3 `bedrock-runtime` Converse API with a Claude Haiku model ID read from env. Pin boto3 with a comment.
-- [ ] Reuse `rag/circuit_breaker.py`'s `CircuitBreaker`, and add a hard monthly spend cap (env-configured).
-- [ ] `scripts/run_eval.py`: add `--model qwen|bedrock-haiku` and `--runs N`. Run N=5 per model on the golden set and on the Phase 2 adversarial set.
-- [ ] `eval/report.py`: comparison table with accuracy (mean ± std), citation-valid rate, attack success rate, p50/p95 latency, and cost per query.
-- [ ] (Optional) Route `/ask` to Bedrock only when Ollama is unreachable over Tailscale, under the spend cap.
-- [ ] Unit tests mock boto3. No real AWS calls in CI.
+- [x] Extract an `Answerer` protocol from `OllamaAnswerer` (purely additive). Later removed as unused: callers duck-type on `.answer*` methods.
+- [x] Add `BedrockAnswerer` using boto3 `bedrock-runtime` Converse API with a Claude Haiku model ID read from env. Pin boto3 with a comment.
+- [x] Reuse `rag/circuit_breaker.py`'s `CircuitBreaker`, and add a hard monthly spend cap (env-configured).
+- [x] `scripts/run_eval.py`: add `--model qwen|bedrock-haiku` and `--runs N`.
+- [ ] Run N=5 per model. **Qwen done; Bedrock/Haiku not run** (needs AWS setup, est. ~$0.03; see `KEN_TODO.md`).
+- [x] `eval/compare_models.py` (+ `eval/report.py`): comparison table with accuracy (mean ± std), citation-valid rate, attack success rate, p50/p95 latency, and cost per query.
+- [x] (Optional) Route `/ask` to Bedrock only when Ollama is unreachable over Tailscale, under the spend cap.
+- [x] Unit tests mock boto3. No real AWS calls in CI.
 
 **Human-only:** Ken creates the AWS account, enables Claude model access in Bedrock, creates IAM credentials, and sets an AWS budget alert. Claude Code only reads credentials from env and never handles or prints them.
+
+**Status:** code done; the live Bedrock numbers and the decision line are the only open items.
 
 **Done when:** the comparison table and a one-line decision (e.g. "Qwen stays primary at $0; Haiku is X pts more accurate at $Y per 1k queries") are in `TAKEAWAYS.md`.
 
 ## Phase 4 — MCP server (1–2 evenings)
 
-**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-4-mcp-server.md`
+**Implementation plan (written 2026-12-03, built 2026-12-04):** `docs/superpowers/plans/2026-12-03-phase-4-mcp-server.md`
 
 **Goal:** Expose PikaRAG's retrieval, usage stats and damage calc as read-only MCP tools usable from Claude Code / Claude Desktop.
 
@@ -113,22 +116,24 @@
 
 **Tasks:**
 
-- [ ] Create `mcp_server/server.py` using the official MCP Python SDK, stdio transport. Pin the dependency with a comment.
-- [ ] Tools with typed, validated inputs, reusing `bot/agentic.py`'s dispatch functions:
+- [x] Create `mcp_server/server.py` using the official MCP Python SDK, stdio transport. Pin the dependency with a comment.
+- [x] Tools with typed, validated inputs, reusing `bot/agentic.py`'s dispatch functions:
   - `search_pokemon_data(query)` returns retrieved chunks with chunk IDs
   - `get_usage_stats(pokemon)`
   - `calc_damage(attacker, defender, move, ...)`
-- [ ] Reuse Phase 2's argument validation, so MCP and `/analyze` share one guardrail layer.
-- [ ] Tests: each tool function directly, plus one end-to-end test through an in-process MCP client session.
-- [ ] README section on how to register the server with Claude Code, plus an example session.
+- [x] Reuse Phase 2's argument validation, so MCP and `/analyze` share one guardrail layer.
+- [x] Tests: each tool function directly, plus one end-to-end test through an in-process MCP client session.
+- [x] README section on how to register the server with Claude Code, plus an example session.
+
+**Status:** code, tests and CI job done. Ken still needs to register it and confirm from Claude Code (`KEN_TODO.md`).
 
 **Done when:** all three tools work from Claude Code locally and the tests are in CI.
 
 ## Phase 5 (optional) — pick ONE
 
-**Implementation plan (written 2026-12-03, not started):** `docs/superpowers/plans/2026-12-03-phase-5-langgraph-or-databricks.md`
+**Implementation plan (written 2026-12-03, built 2026-12-04):** `docs/superpowers/plans/2026-12-03-phase-5-langgraph-or-databricks.md`
 
-- [ ] **LangGraph:** reimplement `/analyze`'s loop as a LangGraph graph (retrieve → tool call → answer → validate, with retry edges) behind a flag. Run the same evals on both and write up the trade-off against the hand-rolled loop in `TAKEAWAYS.md`.
+- [x] **LangGraph:** reimplement `/analyze`'s loop as a LangGraph graph (retrieve → tool call → answer → validate, with retry edges) behind a flag. Run the same evals on both and write up the trade-off against the hand-rolled loop in `TAKEAWAYS.md`. Result: native 96.7% vs LangGraph 93.3%; native stays the default.
 - [ ] **Databricks:** load `pipeline/` output into Delta tables on Databricks' free tier (check current terms first). Add Spark SQL data-quality checks (e.g. every indexed Pokémon exists in the legal-list table) and a usage-trend query across regulation changes.
 
 ## Resume bullets to fill in when each phase ships
@@ -137,5 +142,5 @@ Replace X/Y with measured numbers from `TAKEAWAYS.md`.
 
 - **Phase 1:** Added structured JSON output with two-layer validation (schema, then retrieved-chunk citation checks), reaching 96–98% first-attempt validity (98–100% after one retry) on a 52-question golden set.
 - **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from 12% to 5.3% (8% with structured output on, where answers are never empty); golden-set accuracy gate narrowly missed (-2.3 questions vs <= 2 allowed, within run-to-run noise).
-- **Phase 3:** Compared self-hosted Qwen with Claude Haiku on Amazon Bedrock over 5 repeated eval runs (accuracy, citation validity, latency, cost), and added Bedrock as a capped fallback.
+- **Phase 3 (pending the Haiku runs):** Compared self-hosted Qwen with Claude Haiku on Amazon Bedrock over 5 repeated eval runs (accuracy, citation validity, latency, cost), and added Bedrock as a capped fallback.
 - **Phase 4:** Exposed retrieval, usage stats and damage calculation as an MCP server used directly by Claude Code.

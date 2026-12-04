@@ -16,8 +16,8 @@ which is more specific than this snapshot.
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
-metered API anywhere in the system. 704/704 tests passing, CI green
-(lint + coverage + pinned-dep checks). Data current for Regulation M-C
+metered API anywhere in the system. 930 tests passing, CI green
+(lint + coverage + pinned-dep checks, plus MCP and LangGraph jobs). Data current for Regulation M-C
 (345 legal Pokémon, 197 items).
 
 Bot presence now set explicitly on connect (2026-09-22, commit `5c43eb0`):
@@ -94,7 +94,7 @@ One line each — see the plan/spec doc for implementation detail, or
   retry with the error fed back, then a safe fallback; short source tags in
   the reply; status/retries logged (with a guarded SQLite column migration);
   `scripts/run_eval.py --structured` reports the validity rates.
-  `PHASEPLAN.md`.
+  `docs/superpowers/plans/2026-12-03-phase-0-1-structured-output.md`.
 - **Local LLM, self-hosted** — `OllamaAnswerer` (`rag/answer.py`) replaced
   paid Claude Haiku entirely; a `CircuitBreaker` short-circuits `/ask`
   when the host is unreachable instead of paying a full timeout per call.
@@ -113,6 +113,18 @@ One line each — see the plan/spec doc for implementation detail, or
   schema validation and per-job freshness checks before any live data
   swap, regulation-aware (re-derives everything on a legal-list rotation
   without a code change).
+- **Prompt-injection guardrails** (`GUARDRAILS=1`, default off) -
+  `rag/guardrails.py` + `bot/tool_guard.py`: context isolation, input
+  sanitizing, tool-argument validation, output filtering; 25-case adversarial
+  eval (`scripts/run_eval.py --adversarial`). Attack success 12% -> ~5%.
+- **Bedrock** - `rag/bedrock.py` Claude Haiku answerer with a hard monthly
+  spend cap (`rag/spend_cap.py`) and an opt-in `/ask` fallback
+  (`BEDROCK_FALLBACK`, default off); `eval/compare_models.py` for the
+  model comparison.
+- **MCP server** (`mcp_server/`, local, read-only) - retrieval, usage stats
+  and damage calc as MCP tools; separate Python 3.11 venv and CI job.
+- **LangGraph `/analyze` engine** (`ANALYZE_ENGINE=langgraph`, default
+  native) - same tool loop as a graph, with a 10-case engine comparison.
 - **Eval harness** (`eval/`, `scripts/run_eval.py`) — 52-entry golden
   Q&A set, `recall@5` gated in CI against the real embedder/index,
   `--with-answers` for on-demand live-model answer-quality checks.
@@ -124,70 +136,47 @@ One line each — see the plan/spec doc for implementation detail, or
 
 ## What's left
 
-`ROADMAP.md` holds the forward plan. Phases 0 and 1 are done and on `main`
-(CI green at `6b1efdf`, 704 tests). Phases 2–5 each have a written
-implementation plan in `docs/superpowers/plans/2026-12-03-phase-*.md` but
-**no code has been started**. Ask Ken before starting each phase.
+`ROADMAP.md` holds the phase plan. **Phases 0-5 are all built, reviewed and
+on `main`** (CI green); nothing is deployed beyond the earlier live bot.
+Phase 5 took Option A (LangGraph); Option B (Databricks) was deliberately not
+built. Measured results for every phase are in `TAKEAWAYS.md`.
 
-**In progress (branch `feat/guardrails`, unmerged, unpushed):** Phase 2 Tasks 2.1–2.3 (adversarial harness) and 2.5–2.7 (`rag/guardrails.py`, `bot/tool_guard.py`, review fixes in 568de6e) done, 775+ tests; 2.4 live baseline: adversarial runs 1–2 done (1/25 and 4/25 attacks succeeded, ~11–12/25 answers empty — raw JSON in `data/eval/results/`, git-ignored), run 3 + golden running. 2.8–2.10 (wiring, `GUARDRAILS` flag, docs) implemented + reviewed (fix 644e6be), 805 tests; next 2.11 live "after" run and 2.12 wrap-up. Phases 3–5 follow, Ken-only steps collected at the end.
+**Open, all Ken's** (exact commands in `KEN_TODO.md`):
+- Deploy `main` to Oracle (all new flags default off).
+- Register the MCP server in Claude Code (Phase 4 is done only when it works there).
+- Optional Bedrock/Haiku runs for Phase 3 (~$0.03; needs AWS setup).
+- Server housekeeping: Message Content Intent / `MENTION_CHANNEL_IDS`
+  unverified; unused `anthropic` package and stale `.env` mention.
+- Flag decisions: `GUARDRAILS` (gate 4 was a marginal miss: -2.3 golden
+  questions vs <= 2 allowed), `STRUCTURED_ASK` (raise `LLM_TIMEOUT` to ~60
+  first), `ANALYZE_ENGINE=langgraph` (not worth it), `BEDROCK_FALLBACK`.
 
-**Also in progress:** Phase 3 code (branch `feat/bedrock`, stacked on `feat/guardrails`) — Tasks 1–3 done (boto3 pinned, Answerer protocols, spend ledger; 819 tests), Tasks 4–5 done (`rag/bedrock.py`, capped fallback, off by default; review fixes d3b1839, 883 tests), Tasks 6–7 done and final-reviewed (fix wave ca43c1d, 897 tests); Task 8 (paid AWS runs) is Ken's, Task 9 (record/merge) pending. Phase 4 (MCP server) started on `feat/mcp-server`, Tasks 0–3 done (`.venv-mcp` py3.11, loader, search backend; 898 + 8 MCP tests), Tasks 4–6 done (3 read-only tools, server, `mcp` CI job, smoke client, README; 25 MCP tests), reviewed and fixed (f1d5ad2, 30 MCP tests); Task 7 (CI watch, `claude mcp add`) is Ken's. Phase 5 Option A (LangGraph) started on `feat/langgraph`, Tasks A1–A4 done (`.venv311`, `requirements-langgraph.txt`, `chat_step`, `/analyze` eval set; 915 tests), A5–A8 done and final-reviewed (fix wave 2870cd2; 932 tests on 3.9, 949 on 3.11); A9 live comparison queued with the other live runs; Task 8 live paid runs are Ken's.
+**In flight (Claude):** a background eval queue writing the unstructured
+`think=off` baseline and golden reps 4-6; results go into `TAKEAWAYS.md`,
+then the raw `data/eval/results/` files are deleted. See `RESUME.md`.
 
-**2026-12-04:** Phases 2–5 code is on `main` (`91ed49f`), not deployed. Phase 2 gate 4 (golden accuracy) recorded as a marginal miss; results in `TAKEAWAYS.md`. Review cleanups applied (team formatting now discord-free in `bot/team_format.py`, shared percentile in `eval/metrics.py`, `rag/answerer_protocol.py` removed). In flight: a background queue (`queue4.sh`) running an unstructured `think=off` baseline (`ANSWER_THINK=off`) and golden reps 4-6 off/on into `data/eval/results/`; its numbers still need writing into `TAKEAWAYS.md`, then delete the raw results. Ken-only: deploy, Bedrock runs (est. ~$0.03), MCP registration.
+**Known limitation, not fixable from this repo:** Pikalytics hasn't
+published a ranked-ladder format code for Regulation M-C yet, so Farfetch'd
+and Sirfetch'd have no usage data. Re-check later, update
+`PIKALYTICS_FORMAT_CODE` (`pipeline/fetch_pikalytics.py`), re-run
+`refresh_pikalytics_job`.
 
-**Not completed yet:**
-- **Phase 2** prompt-injection guardrails + adversarial eval (12 tasks) — do
-  first; Phases 3 and 4 consume its interfaces (`bot/tool_guard.py`,
-  `rag/guardrails.py`, `scripts/run_eval.py --adversarial`).
-- **Phase 3** Bedrock comparison (9 tasks) — needs Ken's AWS setup; est.
-  $1–3; the fallback is opt-in because it sends data to AWS.
-- **Phase 4** MCP server (8 tasks) — needs a separate Python 3.11 venv and
-  CI job (the `mcp` SDK requires >= 3.10; main CI stays on 3.9).
-- **Phase 5** pick ONE: LangGraph (recommended, also needs >= 3.10) or
-  Databricks (Ken's call).
-- **Phase 1 rollout (Ken):** deploy to Oracle with `STRUCTURED_ASK` off;
-  later enable it; raise `LLM_TIMEOUT` (~60) first; nothing is deployed.
-- **Server housekeeping (Ken):** Discord Message Content Intent and
-  `MENTION_CHANNEL_IDS` unverified; unused `anthropic` package in the
-  server venv and a stale mention in its `.env`.
-- **Unmeasured:** an unstructured baseline with `think=off`, so Phase 1's
-  accuracy/speed gain isn't separated from the thinking setting.
-- Plans for Phases 3–5 were checked for structure and consistency, not
-  line-by-line; their prototype results are the writers' own, unreproduced.
-
-**CI status (2026-12-03):** the first run after the Phase 1 push failed in 5s
-because `ubuntu-latest` moved to Ubuntu 26.04 (no Python 3.9 build for
-`actions/setup-python`). Fixed by pinning `runs-on: ubuntu-24.04`; run on
-`6b1efdf` is green (704 passed, 97% coverage).
-
-Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
-(fine-tune vs. RAG comparison) was decided against (2026-09-21): the
-local LLM is meant to stay generic, not fine-tuned to this project's
-domain. The infrastructure stays in the repo unused; see
-`IMPROVEMENTS.md`.
-
-Only one known item, and it's external:
-
-- **Known limitation, not fixable from this repo:** Pikalytics hasn't
-  published a ranked-ladder format code for Regulation M-C yet, so two
-  species new to M-C (Farfetch'd, Sirfetch'd) have no usage data. Re-check
-  once their M-C ladder has enough data to publish a format code, update
-  `PIKALYTICS_FORMAT_CODE` (`pipeline/fetch_pikalytics.py`), re-run
-  `refresh_pikalytics_job`.
+**Decided against (2026-09-21):** fine-tune vs. RAG comparison. The local LLM
+stays generic; the infrastructure remains in the repo unused
+(`scripts/generate_finetune_data.py`, `notebooks/finetune_qwen3.5.ipynb`,
+`docs/finetuned-model-serving.md`).
 
 ## Useful pointers
 
-- `ROADMAP.md` — multi-phase backlog (Phases 0–5) for the Lockheed AI
-  Engineer fit; work one phase at a time, check in with Ken before each
-- `PHASEPLAN.md` — detailed implementation plan for ROADMAP Phase 0
-  (loose ends) and Phase 1 (structured output + citation validation)
-- `IMPROVEMENTS.md` — prioritized improvement backlog (portfolio review)
-- `TAKEAWAYS.md` — portfolio retrospective (tech stack, architecture,
-  what was learned)
-- `pika-rag-project-plan.md` — original architecture/scope/build-order doc
-- `docs/DEPLOYMENT.md` — step-by-step deploy runbook
-- `docs/superpowers/plans/` and `docs/superpowers/specs/` — design docs
-  and implementation plans behind each shipped feature
+- `KEN_TODO.md` - Ken's remaining steps, with commands
+- `ROADMAP.md` - phase plan (Phases 0-5) with ticked tasks
+- `TAKEAWAYS.md` - portfolio retrospective and the measured numbers
+- `docs/history/original-project-plan.md` - original pre-build plan (historical)
+- `docs/DEPLOYMENT.md` - step-by-step deploy runbook, incl. flag rollbacks
+- `docs/finetuned-model-serving.md` - unused fine-tune serving notes
+- `docs/superpowers/plans/` and `docs/superpowers/specs/` - design docs and
+  implementation plans behind each feature (Phase 0-1 plan is
+  `2026-12-03-phase-0-1-structured-output.md`)
 
 ## How to re-orient fast
 

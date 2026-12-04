@@ -114,8 +114,9 @@ immediately. Tests: `.venv-mcp/bin/python -m pytest tests_mcp -q`.
 Opt-in flags (all default off; see `.env.example` and `docs/DEPLOYMENT.md`):
 `GUARDRAILS`, `STRUCTURED_ASK`, `ANALYZE_ENGINE=langgraph`, `BEDROCK_FALLBACK` (+ `BEDROCK_*`).
 
-See `pika-rag-project-plan.md` for the full build-order checklist and
-`docs/superpowers/` for design docs behind each shipped feature.
+See `docs/history/original-project-plan.md` (the original pre-build plan, kept
+for history) and `docs/superpowers/` for design docs behind each shipped
+feature. `ROADMAP.md` has the phase plan and `TAKEAWAYS.md` the measured results.
 
 ## Setup
 

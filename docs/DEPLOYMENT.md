@@ -1,6 +1,6 @@
 # Deploying PikaRAG
 
-Target: an Oracle Cloud Free Tier ARM instance (per `pika-rag-project-plan.md`),
+Target: an Oracle Cloud Free Tier ARM instance (per `docs/history/original-project-plan.md`),
 always-on, no cost. Any Ubuntu 22.04+ VPS works the same way if you go
 elsewhere -- nothing below is Oracle-specific except the instance shape.
 
