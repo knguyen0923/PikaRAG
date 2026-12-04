@@ -34,3 +34,8 @@ ruff==0.16.8
 # Added for CI test-coverage reporting (pytest -q --cov); pinned to the
 # confirmed-real, confirmed-installable version.
 pytest-cov==7.1.0
+
+# Added for structured /ask output (rag/schema.py); chromadb already pulls
+# in pydantic 2.x transitively, so this pins the version the project is
+# built and tested against now that it is imported directly.
+pydantic==2.13.5
