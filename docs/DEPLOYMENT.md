@@ -233,3 +233,17 @@ the eval used `LLM_TIMEOUT=90`. The production default is 30s, which leaves
 little headroom if the MacBook is under load or reached over a slow
 Tailscale path -- consider raising `LLM_TIMEOUT` (e.g. 60) in `.env` before
 enabling `STRUCTURED_ASK`.
+
+### Prompt-injection guardrails (`GUARDRAILS`)
+
+`GUARDRAILS=1` in `/opt/pikarag/.env` turns on the prompt-injection defenses
+(see `.env.example`): retrieved context is delimited and the model is told to
+treat it as data, stored-team and usage text is sanitized, tool arguments are
+validated, over-long `/analyze` questions are rejected, replies are filtered
+(secrets redacted, `@everyone`/`@here`/role/user pings defused, non-allowlisted
+links removed), and chat replies cannot ping anyone. It is **off by default**;
+deploying the code does not change behavior. To enable: add `GUARDRAILS=1` to
+`/opt/pikarag/.env`, `sudo systemctl restart pikarag-bot.service`, then try a
+normal `/ask`, `/analyze`, and a chat message. **Rollback:** remove the line
+and restart -- no code revert needed. Caveat: these defenses reduce but do not
+eliminate prompt injection; treat the bot's output as untrusted text.

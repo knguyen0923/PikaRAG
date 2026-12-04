@@ -266,3 +266,20 @@ def test_guardrails_and_structured_are_forwarded_only_when_on(monkeypatch):
 
     assert "guardrails" not in seen[0] and "structured" not in seen[0]
     assert seen[1]["guardrails"] is True and seen[1]["structured"] is True
+
+
+def test_run_answer_quality_forwards_guardrails_only_when_on(monkeypatch):
+    seen = []
+
+    def _fake_ask_response(index, answerer, question, **kwargs):
+        seen.append(kwargs)
+        return {"answer": "Yes", "sources": [], "retrieved_chunks": [], "best_distance": 0.3}
+
+    monkeypatch.setattr("scripts.run_eval.ask_response", _fake_ask_response)
+    golden_set = [{"id": "q1", "question": "Q?", "match_type": "exact", "expected": "Yes"}]
+
+    run_answer_quality(_FakeIndex(), _FakeAnswerer({}), golden_set, guardrails=True)
+    run_answer_quality(_FakeIndex(), _FakeAnswerer({}), golden_set)
+
+    assert seen[0]["guardrails"] is True
+    assert "guardrails" not in seen[1]

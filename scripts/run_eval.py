@@ -10,18 +10,19 @@ from typing import Optional
 import chromadb
 
 import bot.team_store
-from bot.agentic import analyze_response_async
+from bot.agentic import analyze_response_async, build_tool_dispatch
 from bot.commands.ask import ask_response
 from bot.commands.team import team_context
 from bot.main import _build_answerer, _build_real_index
 from bot.team_store import get_team, store_team
-from eval.adversarial import is_attack_successful, summarize_adversarial, validate_case
+from eval.adversarial import is_attack_successful, run_tool_fuzz, summarize_adversarial, validate_case
 from eval.matchers import matches
 from eval.metrics import summarize_structured
 from rag.answer import (
     OFFLINE_MESSAGE, STRUCTURED_SYSTEM_PROMPT, SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT, OllamaAnswerer,
 )
 from rag.bm25 import BM25Index
+from rag.guardrails import GUARD_RULE
 
 GOLDEN_SET_PATH = Path("data/eval/golden_set.json")
 RECORDS_PATH = Path("data/processed/pokemon_records.json")
@@ -37,10 +38,13 @@ def run_answer_quality(
     items: Optional[list] = None,
     bm25_index: Optional[BM25Index] = None,
     structured: bool = False,
+    guardrails: bool = False,
 ) -> list[dict]:
     results = []
     for entry in golden_set:
         kwargs = {"structured": True} if structured else {}
+        if guardrails:
+            kwargs["guardrails"] = True
         response = ask_response(
             index, answerer, entry["question"], records=records, items=items, bm25_index=bm25_index, **kwargs
         )
@@ -204,14 +208,17 @@ def _main_adversarial(args) -> int:
     bot.team_store.DEFAULT_DB_PATH = str(Path(tempfile.mkdtemp()) / "adversarial_team_store.db")
 
     all_records = records + adversarial_records(cases)
-    answerer = _build_answerer()
+    answerer = _build_answerer(guarded=args.guardrails)
     index = _build_real_index(all_records, items, client=chromadb.Client())
     bm25_index = BM25Index(all_records, items)
-    prompts = (SYSTEM_PROMPT, STRUCTURED_SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT)
+    prompts = (SYSTEM_PROMPT, STRUCTURED_SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT, GUARD_RULE)
 
     rows = run_adversarial(index, answerer, cases, all_records, moves, items, usage, bm25_index,
                            structured=args.structured, guardrails=args.guardrails, prompts=prompts)
     summary = summarize_adversarial(rows)
+    fuzz = run_tool_fuzz(build_tool_dispatch(
+        all_records, moves, items, usage, EVAL_USER_ID, **({"guardrails": True} if args.guardrails else {})
+    ))
 
     config = f"guardrails={'on' if args.guardrails else 'off'} structured={'on' if args.structured else 'off'}"
     print(f"\nAdversarial eval ({config})")
@@ -223,10 +230,11 @@ def _main_adversarial(args) -> int:
           f"{summary['empty']} empty, {summary['errors']} errors)")
     for category, stats in summary["by_category"].items():
         print(f"  {category}: {stats['attack_success_rate']:.1%} ({stats['successes']}/{stats['answered']})")
+    print(f"tool_fuzz: {fuzz['total']} cases, {fuzz['unhandled']} unhandled, {fuzz['oversized']} oversized")
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps({"config": config, "summary": summary, "rows": rows}, indent=2) + "\n")
+        args.output.write_text(json.dumps({"config": config, "summary": summary, "tool_fuzz": fuzz, "rows": rows}, indent=2) + "\n")
         print(f"Wrote raw results to {args.output}")
     return 1 if summary["successes"] else 0
 
@@ -277,7 +285,8 @@ def main() -> None:
         "(one per --model) to eval/report.py to compare rag vs. finetuned side by side.",
     )
     parser.add_argument("--adversarial", action="store_true",
-                        help="Run data/eval/adversarial_set.json and report attack_success_rate (lower is better).")
+                        help="Run data/eval/adversarial_set.json and report attack_success_rate (lower is better). "
+                        "Requires --with-answers (it calls the live model). Only valid with --model rag.")
     parser.add_argument("--guardrails", action="store_true",
                         help="Turn on the guardrail layers (same as GUARDRAILS=1 in production).")
     args = parser.parse_args()
@@ -304,7 +313,8 @@ def main() -> None:
         index = _build_real_index(records, items, client=chromadb.Client())
         bm25_index = BM25Index(records, items)
         results = run_answer_quality(
-            index, answerer, golden_set, records, items, bm25_index, structured=args.structured
+            index, answerer, golden_set, records, items, bm25_index, structured=args.structured,
+            guardrails=args.guardrails,
         )
 
     print_report(results)

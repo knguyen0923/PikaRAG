@@ -94,8 +94,13 @@ def _owner_only(interaction: discord.Interaction) -> bool:
 
 def build_client(
     index=None, answerer=None, raw_answerer=None, records=None, moves=None, usage=None, items=None,
-    bm25_index=None, structured_ask: bool = False,
+    bm25_index=None, structured_ask: bool = False, guardrails: bool = False,
 ) -> tuple[discord.Client, app_commands.CommandTree]:
+    # Guardrail kwargs are passed only when the flag is on, so the default
+    # calls are unchanged.
+    guard_kwargs = {"guardrails": True} if guardrails else {}
+    team_kwargs = {"sanitize": True} if guardrails else {}
+
     def _parse_channel_ids(env_var: str) -> set[int]:
         channel_ids: set[int] = set()
         for channel_id in os.environ.get(env_var, "").split(","):
@@ -134,8 +139,8 @@ def build_client(
         await interaction.response.defer()
         user_id = interaction.user.id
         team_blocks = [
-            format_team_block(get_team(user_id, "mine"), "Your team"),
-            format_team_block(get_team(user_id, "opponent"), "Opponent's team"),
+            format_team_block(get_team(user_id, "mine"), "Your team", **team_kwargs),
+            format_team_block(get_team(user_id, "opponent"), "Opponent's team", **team_kwargs),
         ]
         extra_context = "\n\n".join(block for block in team_blocks if block) or None
         start_time = time.monotonic()
@@ -144,7 +149,7 @@ def build_client(
         structured_kwargs = {"structured": True} if structured_ask else {}
         result = await ask_response_async(
             index, answerer, question, records=records, items=items, extra_context=extra_context,
-            bm25_index=bm25_index, **structured_kwargs,
+            bm25_index=bm25_index, **structured_kwargs, **guard_kwargs,
         )
         latency_ms = int((time.monotonic() - start_time) * 1000)
         try:
@@ -541,7 +546,7 @@ def build_client(
         await interaction.response.defer()
         answer = await analyze_response_async(
             raw_answerer, question, records, moves, items, usage, interaction.user.id,
-            index=index, bm25_index=bm25_index,
+            index=index, bm25_index=bm25_index, **guard_kwargs,
         )
         await interaction.followup.send(embed=_embed("analyze", answer))
 
@@ -563,9 +568,10 @@ def build_client(
                 answer = await analyze_response_async(
                     raw_answerer, question, records, moves, items, usage,
                     message.author.id, index=index, bm25_index=bm25_index,
-                    history=history,
+                    history=history, **guard_kwargs,
                 )
-            await message.reply(_truncate_for_reply(answer))
+            mention_kwargs = {"allowed_mentions": discord.AllowedMentions.none()} if guardrails else {}
+            await message.reply(_truncate_for_reply(answer), **mention_kwargs)
             if use_history and answer not in (OFFLINE_MESSAGE, MALFORMED_TOOL_CALL_MESSAGE, GATE_MESSAGE):
                 conversation_history.append(message.channel.id, "user", question)
                 conversation_history.append(message.channel.id, "assistant", answer)
@@ -634,11 +640,12 @@ def _build_real_index(records: list, items: list, client=None) -> ChromaIndex:
     return index
 
 
-def _build_answerer() -> OllamaAnswerer:
+def _build_answerer(guarded: bool = False) -> OllamaAnswerer:
     return OllamaAnswerer(
         host=os.environ["LLM_HOST"],
         model=os.environ.get("LLM_MODEL", "qwen3.5:9b"),
         timeout=float(os.environ.get("LLM_TIMEOUT", "30")),
+        guarded=guarded,
     )
 
 
@@ -646,7 +653,8 @@ def main() -> None:
     token = os.environ["DISCORD_TOKEN"]
     records = _load_records()
     items = _load_items()
-    raw_answerer = _build_answerer()
+    guardrails = os.environ.get("GUARDRAILS") == "1"
+    raw_answerer = _build_answerer(guarded=guardrails)
     client, _tree = build_client(
         index=_build_real_index(records, items),
         answerer=CircuitBreaker(raw_answerer),
@@ -657,6 +665,7 @@ def main() -> None:
         items=items,
         bm25_index=BM25Index(records, items),
         structured_ask=os.environ.get("STRUCTURED_ASK") == "1",
+        guardrails=guardrails,
     )
     client.run(token)
 
