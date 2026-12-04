@@ -39,7 +39,10 @@ STRUCTURED_SYSTEM_PROMPT = (
 
 # Set from the on-demand check in scripts/check_structured_output.py (Task
 # 1.1): whether to let the thinking model think before the constrained JSON,
-# and how many tokens to allow. Update both from the measured results.
+# and how many tokens to allow. Measured 2026-12-03 on qwen3.5:9b, 10
+# golden questions each: think=off 10/10 clean, p50 9.1s; think default 7/10
+# clean (3 empty/truncated), p50 59.7s; think=on 5/10 clean (5 empty
+# replies), p50 114.4s. Re-run the check before changing either value.
 STRUCTURED_THINK = False
 STRUCTURED_NUM_PREDICT = 2048
 
