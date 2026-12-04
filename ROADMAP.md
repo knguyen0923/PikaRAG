@@ -37,18 +37,20 @@
 
 **Tasks:**
 
-- [ ] Pydantic model, e.g. `AskAnswer { answer: str, citations: list[str], insufficient_context: bool }`. Put it in a new `rag/schema.py` (or similar).
-- [ ] Give each chunk in `rag/retrieve.py`'s `build_context_block` a short, stable chunk ID that's visible to the model in the context block.
-- [ ] In `rag/answer.py` (`OllamaAnswerer`), request output matching `AskAnswer`'s JSON schema through Ollama's `format` parameter.
-- [ ] Two-layer validation:
+- [x] Pydantic model, e.g. `AskAnswer { answer: str, citations: list[str], insufficient_context: bool }`. Put it in a new `rag/schema.py` (or similar).
+- [x] Give each chunk in `rag/retrieve.py`'s `build_context_block` a short, stable chunk ID that's visible to the model in the context block.
+- [x] In `rag/answer.py` (`OllamaAnswerer`), request output matching `AskAnswer`'s JSON schema through Ollama's `format` parameter.
+- [x] Two-layer validation:
   - The output parses into `AskAnswer`.
   - Every cited ID is in the set of chunk IDs retrieved for this question.
-- [ ] On failure: retry once with the validation error appended to the prompt. If that fails, use the existing "I don't know" path. Log failure type and retry count through `rag/observability.py`.
-- [ ] Render citations in the Discord reply as short source tags (e.g. "Landorus — usage, Pikalytics") in `bot/commands/ask.py`.
-- [ ] Unit tests with a fake answerer covering malformed JSON, schema-invalid JSON, fabricated chunk IDs, empty citations with `insufficient_context=true`, and valid output.
-- [ ] Extend `scripts/run_eval.py --with-answers` to report schema-valid rate, citation-valid rate and retry rate over the 48-question golden set.
+- [x] On failure: retry once with the validation error appended to the prompt. If that fails, use the existing "I don't know" path. Log failure type and retry count through `rag/observability.py`.
+- [x] Render citations in the Discord reply as short source tags (e.g. "Gyarados — stats"; there are no usage chunks in the index, so tags use the real chunk types) in `bot/commands/ask.py`.
+- [x] Unit tests with a fake answerer covering malformed JSON, schema-invalid JSON, fabricated chunk IDs, empty citations with `insufficient_context=true`, and valid output.
+- [x] Extend `scripts/run_eval.py --with-answers` to report schema-valid rate, citation-valid rate and retry rate over the 48-question golden set.
 
 **Risk:** `qwen3.5:9b` is a thinking model and may wrap JSON in reasoning text. Check Ollama `format` reliability first. Fallback: extract the last JSON object and count parse failures as a metric.
+
+**Result (2026-12-03):** measured on all 52 golden questions in two live runs — first-attempt valid 98.1% / 96.2%, 98.1% / 100% after one retry. See `TAKEAWAYS.md`. Merged locally; not yet deployed or enabled (`STRUCTURED_ASK` off) — Ken's call.
 
 **Done when:** citation-valid rate is measured on all 48 golden questions, the deterministic validation tests run in CI, and the numbers are in `TAKEAWAYS.md`.
 
@@ -125,7 +127,7 @@
 
 Replace X/Y with measured numbers from `TAKEAWAYS.md`.
 
-- **Phase 1:** Added structured JSON output with two-layer validation (schema, then retrieved-chunk citation checks), reaching X% citation validity on a 48-question golden set.
+- **Phase 1:** Added structured JSON output with two-layer validation (schema, then retrieved-chunk citation checks), reaching 96–98% first-attempt validity (98–100% after one retry) on a 52-question golden set.
 - **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from X% to Y%.
 - **Phase 3:** Compared self-hosted Qwen with Claude Haiku on Amazon Bedrock over 5 repeated eval runs (accuracy, citation validity, latency, cost), and added Bedrock as a capped fallback.
 - **Phase 4:** Exposed retrieval, usage stats and damage calculation as an MCP server used directly by Claude Code.

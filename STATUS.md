@@ -16,7 +16,7 @@ which is more specific than this snapshot.
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
-metered API anywhere in the system. 653/653 tests passing, CI green
+metered API anywhere in the system. 701/701 tests passing, CI green
 (lint + coverage + pinned-dep checks). Data current for Regulation M-C
 (345 legal Pokémon, 197 items).
 
@@ -88,6 +88,13 @@ One line each — see the plan/spec doc for implementation detail, or
   loop, with no persisted history (each mention stands alone). Separate
   opt-in from `CONVERSATION_CHANNEL_IDS`; same Message Content Intent
   requirement.
+- **Structured `/ask`** — behind `STRUCTURED_ASK=1` (default off):
+  Ollama `format`-constrained JSON (`rag/schema.py`, `rag/structured.py`),
+  every cited chunk ID checked against the chunks retrieval returned, one
+  retry with the error fed back, then a safe fallback; short source tags in
+  the reply; status/retries logged (with a guarded SQLite column migration);
+  `scripts/run_eval.py --structured` reports the validity rates.
+  `PHASEPLAN.md`.
 - **Local LLM, self-hosted** — `OllamaAnswerer` (`rag/answer.py`) replaced
   paid Claude Haiku entirely; a `CircuitBreaker` short-circuits `/ask`
   when the host is unreachable instead of paying a full timeout per call.
@@ -106,7 +113,7 @@ One line each — see the plan/spec doc for implementation detail, or
   schema validation and per-job freshness checks before any live data
   swap, regulation-aware (re-derives everything on a legal-list rotation
   without a code change).
-- **Eval harness** (`eval/`, `scripts/run_eval.py`) — 48-entry golden
+- **Eval harness** (`eval/`, `scripts/run_eval.py`) — 52-entry golden
   Q&A set, `recall@5` gated in CI against the real embedder/index,
   `--with-answers` for on-demand live-model answer-quality checks.
 - **Observability** — every `/ask` call logged to SQLite
@@ -120,15 +127,17 @@ One line each — see the plan/spec doc for implementation detail, or
 `ROADMAP.md` (added 2026-12-03) now holds the forward plan: Phases 0–5
 (loose ends, structured output + citation validation, prompt-injection
 guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
-Phase 0 is done (2026-12-03). Phase 1 (`PHASEPLAN.md`) is **in progress** on
-branch `feat/structured-ask`: code complete and unit-tested (701 tests), flag
-`STRUCTURED_ASK` default off. Live measurement (2026-12-03, local Ollama,
-`qwen3.5:9b`, 52-question golden set — it has 52 entries, not 48): unstructured
-baseline **41/52**, 2055s (~39.5s/question), 7 of the 11 failures were empty
-replies; structured-output spike chose `think=off` (10/10 clean, p50 9.1s vs
-7/10 at 59.7s default and 5/10 at 114.4s with think on). The two structured
-evals were running when this was written; acceptance gates, close-out and
-merge are still pending — exact state and what's missing are in `RESUME.md`.
+Phase 0 and Phase 1 are done (2026-12-03). Phase 1's code is on branch
+`feat/structured-ask` (merged to `main` locally once reviewed — check
+`git branch --merged main`); **nothing is pushed or deployed**, and
+`STRUCTURED_ASK` is **off** until Ken enables it. Phase 2 (prompt-injection
+guardrails) is next — ask Ken before starting it. Measured results
+(2026-12-03, local `qwen3.5:9b`, 52-question golden set, two live runs):
+first-attempt valid 98.1% / 96.2%, 98.1% / 100% after one retry, fallback
+1.9% / 0%, answers 45/52 both runs vs. a 41/52 unstructured baseline — but
+the baseline ran with default thinking (7 of its 11 failures were empty
+replies) and structured runs use `think=off`, so the accuracy and speed gain
+is mostly that setting. Details in `TAKEAWAYS.md`.
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the

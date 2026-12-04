@@ -194,6 +194,31 @@ Numbers that moved, not just numbers that exist:
   migration, eval harness, entity-aware retrieval, hybrid BM25 retrieval,
   observability, agentic tool-calling) that continued past the original
   9-day build window this retrospective otherwise covers.
+- **Structured `/ask` output (Phase 1, measured 2026-12-03 on local
+  `qwen3.5:9b`, full 52-entry golden set — it has 52 entries, not the 48
+  quoted above, which predates later additions), two live runs:**
+  first-attempt valid **98.1% / 96.2%** (unaided: parses, matches the
+  schema, and cites only chunks retrieval returned); **98.1% / 100%** after
+  one retry; retry rate 1.9% / 3.8%; fallback rate 1.9% / 0%; schema-valid
+  100% both runs; `source_hit_rate` (cited IDs include the golden entry's
+  source chunk) 92.3% / 94.2%. Behind `STRUCTURED_ASK`, default off.
+- **Structured-output spike (10 questions each; which `think` setting):**
+  `think=off` 10/10 clean, p50 9.1s; Ollama default 7/10 clean (2 empty
+  replies, 1 cut off mid-JSON), p50 59.7s; `think=on` 5/10 clean (5 empty
+  replies), p50 114.4s. The thinking model spends its token budget on
+  reasoning and can return nothing; turning thinking off fixed that.
+- **Answer accuracy 41/52 → 45/52 and ~39.5s → ~5.8s mean per question**
+  (unstructured baseline vs. both structured runs). **Read with care:** the
+  baseline ran with the model's default thinking, and 7 of its 11 failures
+  were *empty replies* from that; the structured runs use `think=off`. So
+  most of the accuracy and latency gain is the thinking setting, not
+  structured output itself. No unstructured run with thinking off was
+  taken, so the two effects are not separated. What the gates did show is
+  that structured mode does not make answers worse.
+- **Test suite: 653 → 701** across Phase 0 and Phase 1 (new unit tests with
+  fake answerers for malformed JSON, schema-invalid JSON, fabricated chunk
+  IDs, empty citations, retry, fallback, offline, the DB migration, and the
+  flag wiring).
 - **Per-query cost: ~$0.003–0.007 (Claude Haiku) → $0** after the
   2026-09-14 local-LLM migration moved `/ask` inference to a
   self-hosted Ollama instance reached over Tailscale — the
