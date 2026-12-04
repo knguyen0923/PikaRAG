@@ -18,3 +18,4 @@ data/processed/.last_refresh_pikalytics.json
 
 # On-demand eval run outputs (scripts/run_eval.py --output)
 data/eval/results/
+.venv311/
