@@ -16,7 +16,7 @@ which is more specific than this snapshot.
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
-metered API anywhere in the system. 704/704 tests passing, CI green
+metered API anywhere in the system. 704/704 tests passing locally, **CI currently red on `main`** (see below)
 (lint + coverage + pinned-dep checks). Data current for Regulation M-C
 (345 legal Pokémon, 197 items).
 
@@ -138,6 +138,14 @@ first-attempt valid 98.1% / 96.2%, 98.1% / 100% after one retry, fallback
 the baseline ran with default thinking (7 of its 11 failures were empty
 replies) and structured runs use `think=off`, so the accuracy and speed gain
 is mostly that setting. Details in `TAKEAWAYS.md`.
+
+**CI status (2026-12-03):** `main` was pushed at `cf86b7f` (Phase 1 merge);
+the CI run failed in 5s *before running any project code* — `ubuntu-latest`
+now resolves to Ubuntu 26.04, which has no Python 3.9 build for
+`actions/setup-python` (CI must stay on 3.9). Fix is committed locally as
+`a423439` (pin `runs-on: ubuntu-24.04`) but **not yet pushed**; waiting on
+Ken's go-ahead. Until a run on that fix is green, Phase 1 is untested on CI
+(unknown: whether the fresh `torch`/`requirements.txt` install works there).
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the
