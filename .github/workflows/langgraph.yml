@@ -1,0 +1,29 @@
+name: LangGraph engine (optional)
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "bot/analyze_graph.py"
+      - "bot/agentic.py"
+      - "rag/answer.py"
+      - "tests/test_analyze_graph.py"
+      - "requirements-langgraph.txt"
+      - ".github/workflows/langgraph.yml"
+  pull_request:
+    paths: *paths
+
+jobs:
+  graph:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-langgraph.txt
+      - name: Pinned-dependency comments (both files)
+        run: python scripts/check_pinned_deps.py requirements-langgraph.txt
+      - name: Graph tests run (not skipped) on 3.11
+        run: python -m pytest tests/test_analyze_graph.py -v -rs
