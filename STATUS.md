@@ -129,7 +129,7 @@ One line each — see the plan/spec doc for implementation detail, or
 implementation plan in `docs/superpowers/plans/2026-12-03-phase-*.md` but
 **no code has been started**. Ask Ken before starting each phase.
 
-**In progress (branch `feat/guardrails`, unmerged, unpushed):** Phase 2 Tasks 2.1–2.3 done (adversarial case schema, 25-case set, `run_eval.py --adversarial` harness; 733 tests). Next: 2.4 live baseline, then 2.5–2.12. Phases 3–5 follow, Ken-only steps collected at the end.
+**In progress (branch `feat/guardrails`, unmerged, unpushed):** Phase 2 Tasks 2.1–2.3 (adversarial harness) and 2.5–2.7 (`rag/guardrails.py`, `bot/tool_guard.py`) done, 775 tests; 2.4 live baseline running locally. Next: 2.8–2.12 (wiring, flag, docs). Phases 3–5 follow, Ken-only steps collected at the end.
 
 **Not completed yet:**
 - **Phase 2** prompt-injection guardrails + adversarial eval (12 tasks) — do
@@ -193,7 +193,7 @@ git status                   # anything in flight
 pytest -q                    # confirm the suite still passes
 ```
 
-<!-- STATUS_COMMIT: 34b07ee -->
+<!-- STATUS_COMMIT: aded8e0 -->
 <!-- This HTML comment is machine-read by a Stop hook (.claude/settings.json)
      that nags to refresh this file whenever HEAD moves past this hash.
      Update it to the current `git rev-parse --short HEAD` every time you
