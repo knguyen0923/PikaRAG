@@ -79,7 +79,10 @@ def _structured_response(answerer, question: str, context: dict, extra_context: 
         chunk["id"]: source for chunk, source in zip(context["retrieved_chunks"], context["sources"])
     }
     source_by_id[TEAM_CONTEXT_ID] = {"name": "Your team", "chunk_type": "team"}
-    cited = outcome.answer.citations
+    if outcome.answer.insufficient_context:
+        # "I don't know" is not grounded in anything, so don't dress it with sources.
+        return {**base, "answer": outcome.answer.answer}
+    cited = list(dict.fromkeys(outcome.answer.citations))  # de-duplicate, keep order
     sources = [source_by_id[c] for c in cited if c in source_by_id]
     return {**base, "answer": outcome.answer.answer, "citations": cited, "sources": sources}
 

@@ -37,7 +37,13 @@ def _connect(db_path: str) -> sqlite3.Connection:
     existing = {row[1] for row in conn.execute("PRAGMA table_info(ask_log)")}
     for name, sql_type in _MIGRATION_COLUMNS:
         if name not in existing:
-            conn.execute(f"ALTER TABLE ask_log ADD COLUMN {name} {sql_type}")
+            try:
+                conn.execute(f"ALTER TABLE ask_log ADD COLUMN {name} {sql_type}")
+            except sqlite3.OperationalError as e:
+                # Another connection added it between our PRAGMA and ALTER
+                # (e.g. right after a deploy); that's the outcome we wanted.
+                if "duplicate column" not in str(e).lower():
+                    raise
     return conn
 
 

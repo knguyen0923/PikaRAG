@@ -172,3 +172,33 @@ def test_log_ask_without_structured_fields_reads_back_nones(tmp_path):
     assert row["structured_status"] is None
     assert row["retry_count"] is None
     assert row["failure_kinds"] == []
+
+
+def test_connect_tolerates_a_concurrent_connection_having_just_added_the_columns(tmp_path, monkeypatch):
+    import rag.observability as obs
+
+    db_path = str(tmp_path / "race.db")
+    obs._connect(db_path).close()  # already fully migrated
+
+    real_connect = sqlite3.connect
+
+    class _StalePragma:
+        """Proxy that reports no columns for PRAGMA table_info, simulating a
+        second connection that read the schema before the first one's ALTER
+        committed."""
+
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            if sql.startswith("PRAGMA table_info"):
+                return iter([])
+            return self._conn.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(obs.sqlite3, "connect", lambda path: _StalePragma(real_connect(path)))
+
+    conn = obs._connect(db_path)  # must not raise "duplicate column name"
+    conn.close()

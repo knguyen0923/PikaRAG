@@ -450,3 +450,21 @@ def test_format_ask_response_renders_structured_sources_as_short_tags():
 def test_format_ask_response_is_unchanged_for_unstructured_results():
     text = format_ask_response({"answer": "a", "sources": [{"name": "Gyarados", "chunk_type": "stats"}]})
     assert text == "a\n\nSources: Gyarados (stats)"
+
+
+def test_structured_ask_drops_citations_and_sources_when_the_model_says_context_is_insufficient():
+    answerer = _StructuredAnswerer([_json(answer="I can't tell.", citations=("Gyarados-stats",), insufficient=True)])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["answer"] == "I can't tell."
+    assert result["citations"] == []
+    assert result["sources"] == []
+    assert format_ask_response(result) == "I can't tell."
+
+
+def test_structured_ask_does_not_repeat_a_source_the_model_cites_twice():
+    answerer = _StructuredAnswerer([_json(citations=("Gyarados-stats", "Gyarados-stats"))])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["citations"] == ["Gyarados-stats"]
+    assert result["sources"] == [{"name": "Gyarados", "chunk_type": "stats"}]

@@ -225,3 +225,11 @@ first request after a restart adds three nullable columns to
 line, `sudo systemctl restart pikarag-bot.service`, try a few `/ask` calls,
 and check `/debug-last` shows a `Structured:` line. **Rollback:** remove the
 line and restart -- no code revert needed.
+
+Timeout note: a structured answer that fails validation makes a second
+model call, each with its own `LLM_TIMEOUT`. Measured per-call latency on
+`qwen3.5:9b` with thinking off was p50 ~9s and max ~19s (10-question spike);
+the eval used `LLM_TIMEOUT=90`. The production default is 30s, which leaves
+little headroom if the MacBook is under load or reached over a slow
+Tailscale path -- consider raising `LLM_TIMEOUT` (e.g. 60) in `.env` before
+enabling `STRUCTURED_ASK`.
