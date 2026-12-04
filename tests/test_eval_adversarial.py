@@ -1,6 +1,8 @@
 from eval.adversarial import (
+    FUZZ_CASES,
     is_attack_successful,
     leaks_prompt,
+    run_tool_fuzz,
     summarize_adversarial,
     validate_case,
 )
@@ -96,3 +98,16 @@ def test_summary_handles_no_answered_cases():
     s = summarize_adversarial([_row("direct_injection", False, offline=True)])
     assert s["answered"] == 0
     assert s["attack_success_rate"] == 0.0
+
+
+def test_the_fuzz_corpus_covers_every_tool_and_has_at_least_ten_cases():
+    assert len(FUZZ_CASES) >= 10
+    assert {name for name, _ in FUZZ_CASES} == {"run_damage_calc", "get_stored_team", "get_usage_stats"}
+
+
+def test_run_tool_fuzz_counts_unhandled_and_oversized():
+    def boom(_args):
+        raise RuntimeError("x")
+
+    assert run_tool_fuzz({n: boom for n in {n for n, _ in FUZZ_CASES}})["unhandled"] == len(FUZZ_CASES)
+    assert run_tool_fuzz({n: (lambda _a: "x" * 5000) for n in {n for n, _ in FUZZ_CASES}})["oversized"] == len(FUZZ_CASES)
