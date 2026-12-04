@@ -1,7 +1,14 @@
 import asyncio
+import json
 import time
 
-from bot.commands.ask import MAX_QUESTION_LENGTH, ask_response, ask_response_async, format_ask_response
+from bot.commands.ask import (
+    GATE_MESSAGE,
+    MAX_QUESTION_LENGTH,
+    ask_response,
+    ask_response_async,
+    format_ask_response,
+)
 from rag.answer import OFFLINE_MESSAGE
 
 
@@ -350,3 +357,96 @@ def test_ask_response_async_also_rejects_an_over_length_question():
 
     assert answerer.calls == []
     assert str(MAX_QUESTION_LENGTH) in result["answer"]
+
+
+class _StructuredAnswerer:
+    def __init__(self, replies):
+        self._replies = list(replies)
+        self.calls = []
+
+    def answer_structured(self, question, context_block, feedback=None):
+        self.calls.append({"context": context_block, "feedback": feedback})
+        return self._replies.pop(0)
+
+
+def _json(answer="Gyarados has 95 base HP.", citations=("Gyarados-stats",), insufficient=False):
+    return json.dumps({"answer": answer, "citations": list(citations), "insufficient_context": insufficient})
+
+
+def test_structured_ask_returns_the_validated_answer_with_cited_sources_only():
+    answerer = _StructuredAnswerer([_json()])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["answer"] == "Gyarados has 95 base HP."
+    assert result["citations"] == ["Gyarados-stats"]
+    assert result["sources"] == [{"name": "Gyarados", "chunk_type": "stats"}]
+    assert result["structured_status"] == "ok"
+    assert "[Gyarados-stats] Gyarados base HP: 95." in answerer.calls[0]["context"]
+
+
+def test_structured_ask_retries_once_after_a_fabricated_citation():
+    answerer = _StructuredAnswerer([_json(citations=("Mewtwo-stats",)), _json()])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["structured_status"] == "retried_ok"
+    assert result["retry_count"] == 1
+    assert "Mewtwo-stats" in answerer.calls[1]["feedback"]
+
+
+def test_structured_ask_falls_back_to_the_gate_message_after_two_bad_replies():
+    answerer = _StructuredAnswerer(["nope", "nope again"])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["answer"] == GATE_MESSAGE
+    assert result["sources"] == []
+    assert result["structured_status"] == "fallback"
+    assert result["failure_kinds"] == ["parse", "parse"]
+
+
+def test_structured_ask_passes_the_offline_message_through():
+    answerer = _StructuredAnswerer([OFFLINE_MESSAGE])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["answer"] == OFFLINE_MESSAGE
+    assert result["structured_status"] == "offline"
+
+
+def test_structured_ask_with_insufficient_context_returns_the_models_answer_and_no_sources():
+    answerer = _StructuredAnswerer([_json(answer="I don't know.", citations=(), insufficient=True)])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", structured=True)
+
+    assert result["answer"] == "I don't know."
+    assert result["sources"] == []
+
+
+def test_structured_ask_accepts_a_team_context_citation_when_extra_context_is_given():
+    answerer = _StructuredAnswerer([_json(answer="Your Gyarados is Jolly.", citations=("team-context",))])
+    result = ask_response(
+        _FakeIndex([_CLOSE_MATCH]), answerer, "What nature is my Gyarados?",
+        extra_context="Your team:\n- Gyarados -- Jolly", structured=True,
+    )
+
+    assert result["structured_status"] == "ok"
+    assert result["sources"] == [{"name": "Your team", "chunk_type": "team"}]
+
+
+def test_structured_ask_is_still_gated_on_distance_without_calling_the_model():
+    far = dict(_CLOSE_MATCH, distance=2.0)
+    answerer = _StructuredAnswerer([])
+    result = ask_response(_FakeIndex([far]), answerer, "Capital of France?", structured=True)
+
+    assert result["answer"] == GATE_MESSAGE
+    assert answerer.calls == []
+
+
+def test_format_ask_response_renders_structured_sources_as_short_tags():
+    text = format_ask_response({
+        "answer": "95 base HP.", "structured": True,
+        "sources": [{"name": "Gyarados", "chunk_type": "stats"}, {"name": "Your team", "chunk_type": "team"}],
+    })
+    assert text == "95 base HP.\n\nSources: Gyarados \u2014 stats, Your team"
+
+
+def test_format_ask_response_is_unchanged_for_unstructured_results():
+    text = format_ask_response({"answer": "a", "sources": [{"name": "Gyarados", "chunk_type": "stats"}]})
+    assert text == "a\n\nSources: Gyarados (stats)"

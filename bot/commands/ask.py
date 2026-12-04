@@ -3,6 +3,7 @@ from typing import Optional
 
 from rag.answer import OFFLINE_MESSAGE
 from rag.retrieve import build_context_block
+from rag.structured import STATUS_FALLBACK, STATUS_OFFLINE, TEAM_CONTEXT_ID, answer_validated
 
 GATE_MESSAGE = "I don't have solid information on that."
 
@@ -33,13 +34,54 @@ def _format_sources(sources: list) -> str:
     return ", ".join(f"{s['name']} ({s['chunk_type']})" for s in sources)
 
 
+def _source_tag(source: dict) -> str:
+    if source["chunk_type"] == "team":
+        return source["name"]
+    return f"{source['name']} \u2014 {source['chunk_type']}"
+
+
 def format_ask_response(result: dict) -> str:
     """Render an ask_response()/ask_response_async() result dict as the
     final display text, with a trailing "Sources: ..." line when sources
     are present."""
     if not result["sources"]:
         return result["answer"]
+    if result.get("structured"):
+        return f"{result['answer']}\n\nSources: {', '.join(_source_tag(s) for s in result['sources'])}"
     return f"{result['answer']}\n\nSources: {_format_sources(result['sources'])}"
+
+
+def _structured_response(answerer, question: str, context: dict, extra_context: Optional[str]) -> dict:
+    allowed_ids = {chunk["id"] for chunk in context["retrieved_chunks"]}
+    context_text = context["text"]
+    if extra_context:
+        context_text = f"[{TEAM_CONTEXT_ID}] {extra_context}\n\n{context_text}"
+        allowed_ids.add(TEAM_CONTEXT_ID)
+
+    outcome = answer_validated(answerer, question, context_text, allowed_ids)
+
+    base = {
+        "structured": True,
+        "retrieved_chunks": context["retrieved_chunks"],
+        "best_distance": context["best_distance"],
+        "structured_status": outcome.status,
+        "retry_count": outcome.retry_count,
+        "failure_kinds": outcome.failure_kinds,
+        "citations": [],
+        "sources": [],
+    }
+    if outcome.status == STATUS_OFFLINE:
+        return {**base, "answer": OFFLINE_MESSAGE}
+    if outcome.status == STATUS_FALLBACK:
+        return {**base, "answer": GATE_MESSAGE}
+
+    source_by_id = {
+        chunk["id"]: source for chunk, source in zip(context["retrieved_chunks"], context["sources"])
+    }
+    source_by_id[TEAM_CONTEXT_ID] = {"name": "Your team", "chunk_type": "team"}
+    cited = outcome.answer.citations
+    sources = [source_by_id[c] for c in cited if c in source_by_id]
+    return {**base, "answer": outcome.answer.answer, "citations": cited, "sources": sources}
 
 
 def ask_response(
@@ -51,6 +93,7 @@ def ask_response(
     n_results: int = 5,
     extra_context: Optional[str] = None,
     bm25_index=None,
+    structured: bool = False,
 ) -> dict:
     if len(question) > MAX_QUESTION_LENGTH:
         return {
@@ -61,7 +104,13 @@ def ask_response(
         }
 
     context = build_context_block(
-        index, question, records=records, items=items, n_results=n_results, bm25_index=bm25_index
+        index,
+        question,
+        records=records,
+        items=items,
+        n_results=n_results,
+        bm25_index=bm25_index,
+        with_chunk_ids=structured,
     )
 
     if not extra_context and (context["best_distance"] is None or context["best_distance"] > DISTANCE_THRESHOLD):
@@ -71,6 +120,9 @@ def ask_response(
             "retrieved_chunks": context["retrieved_chunks"],
             "best_distance": context["best_distance"],
         }
+
+    if structured:
+        return _structured_response(answerer, question, context, extra_context)
 
     context_text = context["text"]
     if extra_context:
@@ -102,6 +154,7 @@ async def ask_response_async(
     n_results: int = 5,
     extra_context: Optional[str] = None,
     bm25_index=None,
+    structured: bool = False,
 ) -> dict:
     """Run ask_response in a worker thread so the caller's event loop stays free.
 
@@ -110,5 +163,14 @@ async def ask_response_async(
     whole call keeps discord.py's event loop responsive during either one.
     """
     return await asyncio.to_thread(
-        ask_response, index, answerer, question, records, items, n_results, extra_context, bm25_index
+        ask_response,
+        index,
+        answerer,
+        question,
+        records,
+        items,
+        n_results,
+        extra_context,
+        bm25_index,
+        structured,
     )
