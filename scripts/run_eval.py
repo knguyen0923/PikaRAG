@@ -10,6 +10,7 @@ import chromadb
 from bot.commands.ask import ask_response
 from bot.main import _build_answerer, _build_real_index
 from eval.matchers import matches
+from eval.metrics import summarize_structured
 from rag.answer import OFFLINE_MESSAGE, OllamaAnswerer
 from rag.bm25 import BM25Index
 
@@ -26,22 +27,34 @@ def run_answer_quality(
     records: Optional[list] = None,
     items: Optional[list] = None,
     bm25_index: Optional[BM25Index] = None,
+    structured: bool = False,
 ) -> list[dict]:
     results = []
     for entry in golden_set:
-        actual = ask_response(
-            index, answerer, entry["question"], records=records, items=items, bm25_index=bm25_index
-        )["answer"]
+        kwargs = {"structured": True} if structured else {}
+        response = ask_response(
+            index, answerer, entry["question"], records=records, items=items, bm25_index=bm25_index, **kwargs
+        )
+        actual = response["answer"]
         offline = actual == OFFLINE_MESSAGE
         passed = (not offline) and matches(actual, entry["expected"], entry["match_type"])
-        results.append({
+        row = {
             "id": entry["id"],
             "question": entry["question"],
             "expected": entry["expected"],
             "actual": actual,
             "passed": passed,
             "offline": offline,
-        })
+        }
+        if structured:
+            row.update({
+                "structured_status": response.get("structured_status"),
+                "retry_count": response.get("retry_count", 0),
+                "failure_kinds": response.get("failure_kinds", []),
+                "citations": response.get("citations", []),
+                "source_chunk_id": entry.get("source_chunk_id"),
+            })
+        results.append(row)
     return results
 
 
@@ -99,6 +112,12 @@ def main() -> None:
         "'finetuned': bare pikarag-finetuned Ollama model, no retrieval, graded on answer-correctness.",
     )
     parser.add_argument(
+        "--structured",
+        action="store_true",
+        help="Use the structured /ask path (validated JSON with citations) and report validity/retry rates. "
+        "Only valid with --model rag.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -106,6 +125,8 @@ def main() -> None:
         "(one per --model) to eval/report.py to compare rag vs. finetuned side by side.",
     )
     args = parser.parse_args()
+    if args.structured and args.model == "finetuned":
+        parser.error("--structured only applies to --model rag")
 
     golden_set = json.loads(GOLDEN_SET_PATH.read_text())
 
@@ -122,9 +143,16 @@ def main() -> None:
         answerer = _build_answerer()
         index = _build_real_index(records, items, client=chromadb.Client())
         bm25_index = BM25Index(records, items)
-        results = run_answer_quality(index, answerer, golden_set, records, items, bm25_index)
+        results = run_answer_quality(
+            index, answerer, golden_set, records, items, bm25_index, structured=args.structured
+        )
 
     print_report(results)
+
+    if args.structured:
+        print("\nStructured output:")
+        for key, value in summarize_structured(results).items():
+            print(f"  {key}: {value:.1%}" if key.endswith("_rate") else f"  {key}: {value}")
 
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)

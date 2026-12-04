@@ -1,6 +1,6 @@
 import pytest
 
-from eval.metrics import recall_at_k
+from eval.metrics import recall_at_k, summarize_structured
 
 
 class _FakeIndex:
@@ -66,3 +66,34 @@ def test_empty_golden_set_raises():
 
     with pytest.raises(ValueError):
         recall_at_k(index, [], n_results=5)
+
+
+def _r(status, kinds=(), retries=0, offline=False, cited=(), source="X-stats"):
+    return {"structured_status": status, "failure_kinds": list(kinds), "retry_count": retries,
+            "offline": offline, "citations": list(cited), "source_chunk_id": source}
+
+
+def test_summarize_structured_computes_the_headline_rates():
+    results = [
+        _r("ok", cited=("X-stats",)),
+        _r("retried_ok", kinds=("citation",), retries=1, cited=("X-stats",)),
+        _r("fallback", kinds=("parse", "parse"), retries=1),
+        _r("ok", offline=True),
+    ]
+    s = summarize_structured(results)
+
+    assert s["answered"] == 3
+    assert s["offline"] == 1
+    assert s["first_attempt_valid_rate"] == 1 / 3
+    assert s["final_valid_rate"] == 2 / 3
+    assert s["retry_rate"] == 2 / 3
+    assert s["fallback_rate"] == 1 / 3
+    assert s["schema_valid_rate"] == 2 / 3
+    assert s["citation_valid_rate"] == 1 / 2
+    assert s["source_hit_rate"] == 2 / 3
+
+
+def test_summarize_structured_handles_no_answered_questions():
+    s = summarize_structured([_r("ok", offline=True)])
+    assert s["answered"] == 0
+    assert s["first_attempt_valid_rate"] == 0.0

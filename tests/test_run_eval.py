@@ -122,3 +122,41 @@ def test_print_report_runs_without_error_on_a_mixed_result_set(capsys):
     assert "q2" in output  # the failure is named
     assert "q3" in output  # the offline case is named
     assert "1/3 passed" in output
+
+
+class _FakeStructuredAnswerer:
+    def __init__(self, reply):
+        self._reply = reply
+
+    def answer_structured(self, question, context_block, feedback=None):
+        return self._reply
+
+
+_STRUCTURED_REPLY = '{"answer": "Yes, it does.", "citations": ["Whatever-stats"], "insufficient_context": false}'
+
+
+def test_run_answer_quality_structured_mode_adds_the_structured_fields():
+    golden_set = [{
+        "id": "q1", "question": "Does Kommo-o learn Close Combat?", "match_type": "exact",
+        "expected": "Yes", "source_chunk_id": "Whatever-stats",
+    }]
+
+    results = run_answer_quality(
+        _FakeIndex(), _FakeStructuredAnswerer(_STRUCTURED_REPLY), golden_set, structured=True
+    )
+
+    assert results[0]["passed"] is True
+    assert results[0]["structured_status"] == "ok"
+    assert results[0]["retry_count"] == 0
+    assert results[0]["failure_kinds"] == []
+    assert results[0]["citations"] == ["Whatever-stats"]
+    assert results[0]["source_chunk_id"] == "Whatever-stats"
+
+
+def test_run_answer_quality_without_structured_mode_keeps_the_original_result_shape():
+    golden_set = [{"id": "q1", "question": "Does Kommo-o learn Close Combat?", "match_type": "exact", "expected": "Yes"}]
+    answerer = _FakeAnswerer({"Does Kommo-o learn Close Combat?": "Yes, it does."})
+
+    results = run_answer_quality(_FakeIndex(), answerer, golden_set)
+
+    assert set(results[0]) == {"id", "question", "expected", "actual", "passed", "offline"}
