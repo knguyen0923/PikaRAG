@@ -113,3 +113,24 @@ def test_a_configured_fallback_wraps_the_primary():
 
     assert isinstance(result, FallbackAnswerer)
     assert result.answer("q", "ctx") == "ok"
+
+
+def test_an_unexpected_secondary_error_becomes_the_offline_message_without_leaking_details():
+    import sqlite3
+
+    primary = _Primary([OFFLINE_MESSAGE])
+    secondary = _Backend([], raises=sqlite3.OperationalError("secret path /x"))
+    logged = []
+
+    assert FallbackAnswerer(primary, secondary, log=logged.append).answer("q", "ctx") == OFFLINE_MESSAGE
+    assert "OperationalError" in logged[0] and "secret" not in logged[0]
+
+
+def test_fallback_note_survives_a_failing_status_note():
+    import sqlite3
+
+    def broken():
+        raise sqlite3.OperationalError("locked")
+
+    note = FallbackAnswerer(_Primary([]), _Backend([]), status_note=broken).fallback_note()
+    assert "unavailable" in note and "served by fallback: 0" in note

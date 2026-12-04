@@ -11,6 +11,7 @@ db_path is Optional[str] = None and resolved against the module global at
 *call* time (not baked into __defaults__), so tests/conftest.py can redirect
 it with a plain monkeypatch of DEFAULT_DB_PATH.
 """
+import math
 import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
@@ -71,6 +72,10 @@ def reserve(
     db_path: Optional[str] = None,
     now: Optional[datetime] = None,
 ) -> int:
+    # Fail closed: NaN/inf make every comparison below meaningless (NaN > x is
+    # always False, which would silently disable the cap).
+    if not (math.isfinite(worst_case_usd) and math.isfinite(cap_usd)) or worst_case_usd < 0:
+        raise SpendCapExceeded(f"refusing non-finite or negative cap/cost (cap={cap_usd!r}, cost={worst_case_usd!r})")
     moment = _now(now)
     month = moment.strftime("%Y-%m")
     conn = _connect(db_path)

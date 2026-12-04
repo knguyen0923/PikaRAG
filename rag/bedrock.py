@@ -10,7 +10,14 @@ import json
 import math
 from typing import Optional
 
-from botocore.exceptions import BotoCoreError, ClientError
+from botocore.exceptions import (
+    BotoCoreError,
+    ClientError,
+    ConnectTimeoutError,
+    EndpointConnectionError,
+    NoCredentialsError,
+    ParamValidationError,
+)
 
 from rag.answer import (
     BARE_SYSTEM_PROMPT,
@@ -25,9 +32,23 @@ from rag.spend_cap import estimate_cost_usd, month_spend, release, reserve, sett
 
 SUBMIT_TOOL_NAME = "submit_answer"
 ANSWER_MAX_TOKENS = 1024
-# Deliberately pessimistic (English averages ~4): the reservation must never
-# under-estimate, or the cap could be overshot.
-CHARS_PER_TOKEN_WORST_CASE = 3.0
+# Deliberately pessimistic: the reservation must never under-estimate, or the
+# cap could be overshot. Worst case is 1 token per UTF-8 byte, plus a margin.
+TOKEN_MARGIN = 1.1
+TOKEN_OVERHEAD = 64
+# botocore retries (configured below as max_attempts=2 => up to 3 total
+# attempts). Each attempt that reaches the model could be billed, so the
+# reservation covers all of them.
+CLIENT_MAX_ATTEMPTS = 2
+WORST_CASE_ATTEMPTS = CLIENT_MAX_ATTEMPTS + 1
+# ClientError codes meaning the request was rejected before any model work.
+_REJECTED_CODES = frozenset({
+    "ThrottlingException", "TooManyRequestsException", "ValidationException", "AccessDeniedException",
+    "ResourceNotFoundException", "ServiceQuotaExceededException", "UnrecognizedClientException",
+    "ExpiredTokenException",
+})
+# BotoCoreErrors raised before the request is sent / processed.
+_REJECTED_BOTOCORE = (ConnectTimeoutError, EndpointConnectionError, NoCredentialsError, ParamValidationError)
 
 _SUBMIT_TOOL_CONFIG = {
     "tools": [{
@@ -55,7 +76,19 @@ class _CallFailed(Exception):
 
 
 def _approx_tokens(text: str) -> int:
-    return math.ceil(len(text) / CHARS_PER_TOKEN_WORST_CASE)
+    return math.ceil(len(text.encode("utf-8")) * TOKEN_MARGIN) + TOKEN_OVERHEAD
+
+
+def _rejected_before_processing(error: Exception) -> bool:
+    """True only when the failure proves the model never ran (safe to release
+    the reservation). Read timeouts, 5xx and parse failures may have been billed."""
+    if isinstance(error, ClientError):
+        code = error.response.get("Error", {}).get("Code", "")
+        if code in _REJECTED_CODES:
+            return True
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+        return 400 <= status < 500 and code != "ModelTimeoutException"
+    return isinstance(error, _REJECTED_BOTOCORE)
 
 
 def _extract_text(response: dict) -> str:
@@ -102,7 +135,7 @@ class BedrockAnswerer:
             client = boto3.client(
                 "bedrock-runtime",
                 region_name=region,
-                config=Config(connect_timeout=5, read_timeout=timeout, retries={"max_attempts": 2}),
+                config=Config(connect_timeout=5, read_timeout=timeout, retries={"max_attempts": CLIENT_MAX_ATTEMPTS}),
             )
         self._client = client
         self._model_id = model_id
@@ -126,6 +159,8 @@ class BedrockAnswerer:
             cap = float(env["BEDROCK_MONTHLY_CAP_USD"])
         except ValueError as e:
             raise ValueError("BEDROCK_PRICE_*_PER_MTOK and BEDROCK_MONTHLY_CAP_USD must be numbers") from e
+        if not all(math.isfinite(v) for v in (price_in, price_out, cap)):
+            raise ValueError("Bedrock prices and BEDROCK_MONTHLY_CAP_USD must be finite numbers (no nan/inf)")
         if price_in < 0 or price_out < 0 or cap <= 0:
             raise ValueError("Bedrock prices must be >= 0 and BEDROCK_MONTHLY_CAP_USD must be > 0")
         return cls(
@@ -149,8 +184,9 @@ class BedrockAnswerer:
         return self._model_id
 
     def _converse(self, system_text: str, user_text: str, max_tokens: int, tool_config: Optional[dict] = None) -> dict:
-        worst_case = estimate_cost_usd(
-            _approx_tokens(system_text + user_text), max_tokens, self._price_in, self._price_out
+        prompt_text = system_text + user_text + (json.dumps(tool_config) if tool_config is not None else "")
+        worst_case = WORST_CASE_ATTEMPTS * estimate_cost_usd(
+            _approx_tokens(prompt_text), max_tokens, self._price_in, self._price_out
         )
         reservation = reserve(worst_case, self._cap, self._purpose, self._model_id, db_path=self._db_path)
         request = {
@@ -163,16 +199,39 @@ class BedrockAnswerer:
             request["toolConfig"] = tool_config
         try:
             response = self._client.converse(**request)
+        except (BotoCoreError, ClientError) as e:
+            print(f"BedrockAnswerer call failed: {type(e).__name__}")
+            if _rejected_before_processing(e):
+                self._safe_release(reservation)
+            else:
+                self._keep_worst_case(reservation, worst_case)
+            raise _CallFailed() from e
+        try:
             input_tokens = int(response["usage"]["inputTokens"])
             output_tokens = int(response["usage"]["outputTokens"])
-        except (BotoCoreError, ClientError, KeyError, TypeError, ValueError) as e:
-            release(reservation, db_path=self._db_path)
-            print(f"BedrockAnswerer call failed: {e!r}")
+        except (KeyError, TypeError, ValueError) as e:
+            # A 200 response was received: it may be billed, so keep the worst case.
+            print(f"BedrockAnswerer: response had no usable usage: {type(e).__name__}")
+            self._keep_worst_case(reservation, worst_case)
             raise _CallFailed() from e
         cost = estimate_cost_usd(input_tokens, output_tokens, self._price_in, self._price_out)
         settle(reservation, input_tokens, output_tokens, cost, db_path=self._db_path)
         self.cumulative_cost_usd += cost
         return response
+
+    def _safe_release(self, reservation: int) -> None:
+        try:
+            release(reservation, db_path=self._db_path)
+        except Exception as e:  # noqa: BLE001 -- never mask the original failure
+            print(f"BedrockAnswerer: could not release reservation: {type(e).__name__}")
+
+    def _keep_worst_case(self, reservation: int, worst_case: float) -> None:
+        """The call may have been billed: settle at the reserved worst case."""
+        try:
+            settle(reservation, 0, 0, worst_case, db_path=self._db_path)
+        except Exception as e:  # noqa: BLE001 -- the reservation row still counts either way
+            print(f"BedrockAnswerer: could not settle reservation: {type(e).__name__}")
+        self.cumulative_cost_usd += worst_case
 
     def answer(self, question: str, context_block: str) -> str:
         user_text = f"Context:\n{context_block}\n\nQuestion: {question}"

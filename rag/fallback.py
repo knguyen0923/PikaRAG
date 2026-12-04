@@ -39,12 +39,19 @@ class FallbackAnswerer:
             self._cap_skips += 1
             self._log(f"Bedrock fallback skipped: {e}")
             return OFFLINE_MESSAGE
+        except Exception as e:  # noqa: BLE001 -- a broken fallback must never break /ask
+            self._log(f"Bedrock fallback failed ({type(e).__name__}); returning the offline message")
+            return OFFLINE_MESSAGE
         if fallback != OFFLINE_MESSAGE:
             self._served += 1
         return fallback
 
     def fallback_note(self) -> str:
-        return f"{self._status_note()} | served by fallback: {self._served}, skipped (cap): {self._cap_skips}"
+        try:
+            note = self._status_note()
+        except Exception as e:  # noqa: BLE001 -- /llmstatus must survive a broken ledger
+            note = f"Bedrock fallback: status unavailable ({type(e).__name__})"
+        return f"{note} | served by fallback: {self._served}, skipped (cap): {self._cap_skips}"
 
 
 def maybe_wrap_with_bedrock(primary, env, bedrock_factory=None, log=print):

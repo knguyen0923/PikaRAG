@@ -62,3 +62,35 @@ def test_spend_is_tracked_per_calendar_month(tmp_path):
 
     assert month_spend(db_path=db, now=FEB) == 0.0
     reserve(0.90, cap_usd=1.0, purpose="fallback", model="m", db_path=db, now=FEB)  # new month, new budget
+
+
+def test_reserve_rejects_non_finite_cap_or_cost(tmp_path):
+    import pytest
+
+    db = str(tmp_path / "s.db")
+    for cap, cost in [(float("nan"), 1.0), (float("inf"), 1.0), (5.0, float("nan")), (5.0, float("inf")), (5.0, -1.0)]:
+        with pytest.raises(SpendCapExceeded):
+            reserve(cost, cap, "t", "m", db_path=db)
+
+
+def test_concurrent_reserves_only_admit_what_fits_under_the_cap(tmp_path):
+    import threading
+
+    db = str(tmp_path / "s.db")
+    results = []
+
+    def attempt():
+        try:
+            reserve(1.0, 3.5, "t", "m", db_path=db)
+            results.append("ok")
+        except SpendCapExceeded:
+            results.append("capped")
+
+    threads = [threading.Thread(target=attempt) for _ in range(10)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert results.count("ok") == 3
+    assert results.count("capped") == 7

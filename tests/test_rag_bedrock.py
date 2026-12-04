@@ -136,12 +136,97 @@ def test_a_network_error_returns_offline(tmp_path):
     assert _answerer(_FakeBedrock(exception=error), tmp_path).answer("q", "ctx") == OFFLINE_MESSAGE
 
 
-def test_a_response_without_usage_is_treated_as_a_failure_and_released(tmp_path):
+def test_a_response_without_usage_keeps_the_worst_case_reservation(tmp_path):
+    # A 200 was received, so the call may have been billed: do not release.
     broken = {"output": {"message": {"role": "assistant", "content": [{"text": "hi"}]}}}
     answerer = _answerer(_FakeBedrock([broken]), tmp_path)
 
     assert answerer.answer("q", "ctx") == OFFLINE_MESSAGE
+    assert month_spend(db_path=str(tmp_path / "spend.db")) > 0.0
+    assert answerer.cumulative_cost_usd > 0.0
+
+
+def test_a_read_timeout_keeps_the_reservation(tmp_path):
+    from botocore.exceptions import ReadTimeoutError
+
+    error = ReadTimeoutError(endpoint_url="https://bedrock-runtime.invalid")
+    answerer = _answerer(_FakeBedrock(exception=error), tmp_path)
+
+    assert answerer.answer("q", "ctx") == OFFLINE_MESSAGE
+    assert month_spend(db_path=str(tmp_path / "spend.db")) > 0.0
+
+
+def test_a_connect_error_releases_the_reservation(tmp_path):
+    error = EndpointConnectionError(endpoint_url="https://bedrock-runtime.invalid")
+    answerer = _answerer(_FakeBedrock(exception=error), tmp_path)
+
+    answerer.answer("q", "ctx")
     assert month_spend(db_path=str(tmp_path / "spend.db")) == 0.0
+
+
+def test_a_5xx_client_error_keeps_the_reservation(tmp_path):
+    error = ClientError(
+        {"Error": {"Code": "InternalServerException", "Message": "x"}, "ResponseMetadata": {"HTTPStatusCode": 500}},
+        "Converse",
+    )
+    answerer = _answerer(_FakeBedrock(exception=error), tmp_path)
+
+    answerer.answer("q", "ctx")
+    assert month_spend(db_path=str(tmp_path / "spend.db")) > 0.0
+
+
+def test_a_failing_release_does_not_mask_the_original_failure(tmp_path, monkeypatch):
+    import sqlite3
+
+    import rag.bedrock as bedrock_module
+
+    def boom(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(bedrock_module, "release", boom)
+    error = ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow"}}, "Converse")
+
+    assert _answerer(_FakeBedrock(exception=error), tmp_path).answer("q", "ctx") == OFFLINE_MESSAGE
+
+
+def test_the_estimate_counts_utf8_bytes_tool_config_and_all_retry_attempts():
+    from rag.bedrock import WORST_CASE_ATTEMPTS, _SUBMIT_TOOL_CONFIG, _approx_tokens
+
+    assert _approx_tokens("\u30dd" * 100) >= 300  # 3 UTF-8 bytes each, not chars/3
+    assert _approx_tokens(json.dumps(_SUBMIT_TOOL_CONFIG)) > 100
+    assert WORST_CASE_ATTEMPTS >= 3
+
+
+def test_a_cap_just_below_the_multi_attempt_worst_case_blocks_the_call(tmp_path):
+    client = _FakeBedrock([_text_response("never sent")])
+    # Single attempt, ~1 token per byte: 1 input byte ~ 1 token; cap far below 3x(1024 out tokens @ $5/Mtok).
+    answerer = _answerer(client, tmp_path, cap=3 * 1024 * 5.0 / 1_000_000 - 1e-9)
+
+    with pytest.raises(SpendCapExceeded):
+        answerer.answer("q", "ctx")
+    assert client.calls == []
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+@pytest.mark.parametrize("field", ["BEDROCK_MONTHLY_CAP_USD", "BEDROCK_PRICE_IN_PER_MTOK", "BEDROCK_PRICE_OUT_PER_MTOK"])
+def test_from_env_rejects_non_finite_numbers(field, bad):
+    env = {
+        "BEDROCK_MODEL_ID": "m", "BEDROCK_REGION": "us-east-1", "BEDROCK_PRICE_IN_PER_MTOK": "1",
+        "BEDROCK_PRICE_OUT_PER_MTOK": "5", "BEDROCK_MONTHLY_CAP_USD": "5",
+    }
+    env[field] = bad
+    with pytest.raises(ValueError):
+        BedrockAnswerer.from_env(env, purpose="fallback", client=object())
+
+
+def test_real_boto3_client_contract_makes_no_network_call(monkeypatch, tmp_path):
+    import socket
+
+    def no_network(*args, **kwargs):
+        raise AssertionError("network access attempted")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    test_requests_validate_against_botocores_real_bedrock_model(monkeypatch, tmp_path)
 
 
 def test_the_cap_blocks_the_call_before_it_is_made(tmp_path):
@@ -178,7 +263,7 @@ def test_from_env_builds_an_answerer_from_a_complete_environment(tmp_path):
     assert answerer.model == "m"
 
 
-def test_requests_validate_against_botocores_real_bedrock_model():
+def test_requests_validate_against_botocores_real_bedrock_model(monkeypatch, tmp_path):
     """Contract test: botocore's Stubber still runs the real client-side
     parameter validation against the service model, so a malformed request
     shape raises ParamValidationError (which our code would otherwise
@@ -187,6 +272,15 @@ def test_requests_validate_against_botocores_real_bedrock_model():
     import boto3
     from botocore.stub import Stubber
 
+    # Without credentials boto3.client() probes the EC2 metadata service over
+    # the network. Pin obviously-fake static creds and disable IMDS/profile
+    # lookup so nothing real is read and nothing leaves the process.
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "DUMMY-NOT-A-REAL-KEY")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "DUMMY-NOT-A-REAL-SECRET")
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
     client = boto3.client("bedrock-runtime", region_name="us-east-1")
     stubber = Stubber(client)
     stubber.add_response("converse", _text_response("hi"))
