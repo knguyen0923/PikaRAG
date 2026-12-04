@@ -121,8 +121,14 @@ One line each — see the plan/spec doc for implementation detail, or
 (loose ends, structured output + citation validation, prompt-injection
 guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
 Phase 0 is done (2026-12-03). Phase 1 (`PHASEPLAN.md`) is **in progress** on
-branch `feat/structured-ask`: code complete and unit-tested, live measurement
-and merge still pending — exact state and what's missing are in `RESUME.md`.
+branch `feat/structured-ask`: code complete and unit-tested (701 tests), flag
+`STRUCTURED_ASK` default off. Live measurement (2026-12-03, local Ollama,
+`qwen3.5:9b`, 52-question golden set — it has 52 entries, not 48): unstructured
+baseline **41/52**, 2055s (~39.5s/question), 7 of the 11 failures were empty
+replies; structured-output spike chose `think=off` (10/10 clean, p50 9.1s vs
+7/10 at 59.7s default and 5/10 at 114.4s with think on). The two structured
+evals were running when this was written; acceptance gates, close-out and
+merge are still pending — exact state and what's missing are in `RESUME.md`.
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the

@@ -27,7 +27,15 @@ Plan: `PHASEPLAN.md` (Phase 1 starts at "PHASE 1"). Phase 0 is finished and on
 
 ### What is missing, in order
 
-1. **Task 1.0 baseline — running, result not yet recorded.** Unstructured
+0. **UPDATE 2026-12-03 ~21:15:** baseline is DONE — 41/52 passed, 2055s, saved at
+   `data/eval/results/baseline-unstructured.json` (7 of 11 failures were empty
+   replies). Spike is DONE — `think=off` chosen (see `rag/answer.py`, commit
+   `6209bdf`). Structured eval run 1 and run 2 were started in the background
+   from a snapshot (`.../scratchpad/structured-snapshot`), writing
+   `data/eval/results/structured-run{1,2}.json` / `.log` and `evals.done` when
+   both finish. Next: check the four acceptance gates, then Task 1.11.
+   Items 1–2 below are therefore finished; kept for history.
+1. **Task 1.0 baseline — (finished, see above).** Unstructured
    eval was started from a snapshot copy of the repo (so branch edits can't
    affect it) at
    `/private/tmp/claude-501/-Users-knguyen-VSC-PikaRAG-PikaRAG/093695b3-b3cb-4003-a6a6-292d2399185b/scratchpad/baseline-snapshot`,
