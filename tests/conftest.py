@@ -2,6 +2,7 @@ import pytest
 
 import bot.team_store
 import rag.observability
+import rag.spend_cap
 
 
 @pytest.fixture(autouse=True)
@@ -48,3 +49,12 @@ def _isolate_observability_db(tmp_path, monkeypatch):
     monkeypatch.setattr(rag.observability, "DEFAULT_DB_PATH", test_db_path)
     monkeypatch.setattr(rag.observability.log_ask, "__defaults__", (test_db_path,))
     monkeypatch.setattr(rag.observability.get_last_ask_log, "__defaults__", (test_db_path,))
+
+
+@pytest.fixture(autouse=True)
+def _isolate_spend_db(tmp_path, monkeypatch):
+    """Redirect rag.spend_cap to a tmp_path DB so no test ever writes the
+    repo's real data/spend.db (which holds the live monthly spend counter).
+    spend_cap resolves its path from the module global at call time, so
+    patching DEFAULT_DB_PATH is sufficient."""
+    monkeypatch.setattr(rag.spend_cap, "DEFAULT_DB_PATH", str(tmp_path / "spend.db"))
