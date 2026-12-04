@@ -133,6 +133,8 @@ implementation plan in `docs/superpowers/plans/2026-12-03-phase-*.md` but
 
 **Also in progress:** Phase 3 code (branch `feat/bedrock`, stacked on `feat/guardrails`) — Tasks 1–3 done (boto3 pinned, Answerer protocols, spend ledger; 819 tests), Tasks 4–5 done (`rag/bedrock.py`, capped fallback, off by default; review fixes d3b1839, 883 tests), Tasks 6–7 done and final-reviewed (fix wave ca43c1d, 897 tests); Task 8 (paid AWS runs) is Ken's, Task 9 (record/merge) pending. Phase 4 (MCP server) started on `feat/mcp-server`, Tasks 0–3 done (`.venv-mcp` py3.11, loader, search backend; 898 + 8 MCP tests), Tasks 4–6 done (3 read-only tools, server, `mcp` CI job, smoke client, README; 25 MCP tests), reviewed and fixed (f1d5ad2, 30 MCP tests); Task 7 (CI watch, `claude mcp add`) is Ken's. Phase 5 Option A (LangGraph) started on `feat/langgraph`, Tasks A1–A4 done (`.venv311`, `requirements-langgraph.txt`, `chat_step`, `/analyze` eval set; 915 tests), A5–A8 done and final-reviewed (fix wave 2870cd2; 932 tests on 3.9, 949 on 3.11); A9 live comparison queued with the other live runs; Task 8 live paid runs are Ken's.
 
+**PAUSED 2026-12-04:** Phases 2–5 code is on `main`, pushed, CI green (`b4f04d2`), not deployed. Remaining: settle the Phase 2 golden accuracy gate from the golden reruns, write results into `TAKEAWAYS.md`/`ROADMAP.md`, apply the cleanup findings, then push. Exact steps are in `RESUME.md`.
+
 **Not completed yet:**
 - **Phase 2** prompt-injection guardrails + adversarial eval (12 tasks) — do
   first; Phases 3 and 4 consume its interfaces (`bot/tool_guard.py`,
@@ -195,7 +197,7 @@ git status                   # anything in flight
 pytest -q                    # confirm the suite still passes
 ```
 
-<!-- STATUS_COMMIT: 02580c6 -->
+<!-- STATUS_COMMIT: 5956349 -->
 <!-- This HTML comment is machine-read by a Stop hook (.claude/settings.json)
      that nags to refresh this file whenever HEAD moves past this hash.
      Update it to the current `git rev-parse --short HEAD` every time you
