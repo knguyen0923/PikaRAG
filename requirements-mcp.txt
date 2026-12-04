@@ -1,0 +1,6 @@
+# Official MCP Python SDK, used only by mcp_server/. It requires Python >= 3.10
+# while the main project and CI stay on 3.9, so it is kept out of
+# requirements.txt: install with `pip install -r requirements.txt -r
+# requirements-mcp.txt` into a 3.10+ venv (.venv-mcp). 2.3.0 is the version the
+# server and its tests were built and verified against.
+mcp==2.3.0

@@ -10,7 +10,10 @@ from pathlib import Path
 
 PIN_RE = re.compile(r"^[A-Za-z0-9_.\-]+==")
 
-REQUIREMENTS_PATH = Path(__file__).resolve().parent.parent / "requirements.txt"
+_ROOT = Path(__file__).resolve().parent.parent
+REQUIREMENTS_PATH = _ROOT / "requirements.txt"
+# Needs Python >= 3.10 (the mcp SDK), so it lives apart from requirements.txt.
+MCP_REQUIREMENTS_PATH = _ROOT / "requirements-mcp.txt"
 
 
 def find_undocumented_pins(lines: list[str]) -> list[str]:
@@ -24,9 +27,16 @@ def find_undocumented_pins(lines: list[str]) -> list[str]:
     return undocumented
 
 
+def collect_undocumented_pins(paths: list) -> list[str]:
+    undocumented = []
+    for path in paths:
+        if path.exists():
+            undocumented += find_undocumented_pins(path.read_text().splitlines())
+    return undocumented
+
+
 def main() -> int:
-    lines = REQUIREMENTS_PATH.read_text().splitlines()
-    undocumented = find_undocumented_pins(lines)
+    undocumented = collect_undocumented_pins([REQUIREMENTS_PATH, MCP_REQUIREMENTS_PATH])
     if undocumented:
         print("Pinned dependencies missing an explanatory comment:", file=sys.stderr)
         for dep in undocumented:
