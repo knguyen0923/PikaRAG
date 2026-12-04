@@ -8,7 +8,9 @@ Total money if you do everything: **~$0** (Bedrock comparison ~$0.03, optional).
 
 ---
 
-## 1. Deploy the new code to Oracle (15 min, $0)
+## 1. ~~Deploy the new code to Oracle~~ DONE 2026-12-04 (server at `8282d5b`, `/ping` verified)
+
+Kept for reference (next deploy):
 
 Why: `main` has Phases 2-5 but the server still runs the old code. All new
 features default **off**, so deploying changes nothing visible until you flip a
@@ -131,8 +133,7 @@ Do not set `BEDROCK_FALLBACK` on the server as part of this.
 
 ## Quick order if you only have 30 minutes
 
-1. Deploy (section 1).
-2. Register MCP (section 2).
-3. Housekeeping (section 3).
+1. Register MCP (section 2).
+2. Housekeeping (section 3).
 
 Skip sections 4-5 unless you have a reason.

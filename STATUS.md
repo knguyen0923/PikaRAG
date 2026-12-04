@@ -137,12 +137,12 @@ One line each — see the plan/spec doc for implementation detail, or
 ## What's left
 
 `ROADMAP.md` holds the phase plan. **Phases 0-5 are all built, reviewed and
-on `main`** (CI green); nothing is deployed beyond the earlier live bot.
+on `main`** (CI green) and **deployed to Oracle** (flags off).
 Phase 5 took Option A (LangGraph); Option B (Databricks) was deliberately not
 built. Measured results for every phase are in `TAKEAWAYS.md`.
 
 **Open, all Ken's** (exact commands in `KEN_TODO.md`):
-- Deploy `main` to Oracle (all new flags default off).
+- ~~Deploy `main` to Oracle~~ done 2026-12-04 (server at `8282d5b`, `/ping` verified; all new flags off).
 - Register the MCP server in Claude Code (Phase 4 is done only when it works there).
 - Optional Bedrock/Haiku runs for Phase 3 (~$0.03; needs AWS setup).
 - Server housekeeping: Message Content Intent / `MENTION_CHANNEL_IDS`
