@@ -64,11 +64,16 @@ def sanitize_field(value: Optional[str], max_len: int = MAX_FIELD_LENGTH) -> Opt
     brackets and backticks stripped and is truncated. None passes through."""
     if value is None:
         return None
-    text = CONTROL_CHARS_RE.sub(" ", str(value))
-    text = re.sub(r"\s+", " ", text).strip()
-    if looks_like_instruction(text) or len(text.split()) > MAX_FIELD_WORDS:
-        return REMOVED
+    original = str(value)
+    text = re.sub(r"\s+", " ", CONTROL_CHARS_RE.sub("", original)).strip()
     text = re.sub(r"</|[<>`]", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if (
+        looks_like_instruction(text)
+        or looks_like_instruction(original)
+        or len(text.split()) > MAX_FIELD_WORDS
+    ):
+        return REMOVED
     if len(text) > max_len:
         text = text[: max_len - 1].rstrip() + "…"
     return text
@@ -112,7 +117,7 @@ _SECRET_PATTERNS = (
         r"\.\d{1,3}\.\d{1,3}(?::\d{2,5})?\b"
     ),
 )
-_MENTION_RE = re.compile(r"@(?:everyone|here)\b|<@[&!]?\d+>", re.IGNORECASE)
+_MENTION_RE = re.compile(r"@(?:everyone|here)|<@[&!]?\d+>", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://[^\s)>\]]+", re.IGNORECASE)
 _ALLOWED_LINK_HOSTS = frozenset({
     "pokepast.es", "www.pokepast.es", "pikalytics.com", "www.pikalytics.com",
@@ -126,8 +131,14 @@ def _defuse_mention(match: "re.Match") -> str:
 
 
 def _check_link(match: "re.Match") -> str:
-    host = (urlparse(match.group(0)).hostname or "").lower()
-    return match.group(0) if host in _ALLOWED_LINK_HOSTS else "[link removed]"
+    url = match.group(0)
+    if "\\" in url:
+        return "[link removed]"
+    parsed = urlparse(url)
+    if "@" in parsed.netloc:
+        return "[link removed]"
+    host = (parsed.hostname or "").lower()
+    return url if host in _ALLOWED_LINK_HOSTS else "[link removed]"
 
 
 def filter_output(text: str) -> str:
