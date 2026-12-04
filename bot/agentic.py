@@ -2,7 +2,7 @@ import asyncio
 import json
 from typing import Callable, Optional
 
-from bot.commands.ask import MAX_QUESTION_LENGTH, ask_response_async
+from bot.commands.ask import MAX_QUESTION_LENGTH, ask_response, ask_response_async
 from bot.commands.calc import calc_response
 from bot.commands.team import format_team_block
 from bot.pokemon_lookup import find_record, usage_for_record
@@ -139,6 +139,14 @@ def build_tool_dispatch(
     return {name: _guarded(name, call) for name, call in dispatch.items()}
 
 
+def _load_graph_runner():
+    """Imported lazily: bot.analyze_graph needs LangGraph (Python >= 3.10),
+    which is not installed in the default 3.9 environment."""
+    from bot.analyze_graph import run_analyze_graph
+
+    return run_analyze_graph
+
+
 async def analyze_response_async(
     answerer,
     question: str,
@@ -151,6 +159,7 @@ async def analyze_response_async(
     bm25_index=None,
     history: Optional[list] = None,
     guardrails: bool = False,
+    engine: str = "native",
 ) -> str:
     """Runs the agentic tool-calling loop, then falls back to a plain RAG
     /ask-style answer if the model's tool call was malformed or
@@ -164,6 +173,26 @@ async def analyze_response_async(
         return f"That question is too long ({len(question)} characters) -- please keep it under {MAX_QUESTION_LENGTH}."
     dispatch_kwargs = {"guardrails": True} if guardrails else {}
     tool_dispatch = build_tool_dispatch(records, moves, items, usage, user_id, **dispatch_kwargs)
+    answer = None
+    if engine == "langgraph":
+        try:
+            run_graph = _load_graph_runner()
+        except ImportError as e:
+            print(f"ANALYZE_ENGINE=langgraph unavailable ({e!r}); using the native engine")
+        else:
+            ask_kwargs = {"guardrails": True} if guardrails else {}
+
+            def fallback() -> str:
+                return ask_response(
+                    index, answerer, question, records=records, items=items, bm25_index=bm25_index, **ask_kwargs
+                )["answer"]
+
+            # The graph's own malformed-call exit already ran the fallback.
+            answer = await asyncio.to_thread(
+                run_graph, answerer, question, TOOLS, tool_dispatch, fallback, history=history
+            )
+            return filter_output(answer) if guardrails else answer
+
     # answer_with_tools makes blocking requests.post() calls -- run it in a
     # worker thread so the event loop stays free (same pattern as
     # ask_response_async).

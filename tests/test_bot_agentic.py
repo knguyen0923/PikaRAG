@@ -257,3 +257,59 @@ def test_analyze_without_guardrails_does_not_filter_or_cap():
 
     assert answer == "hello @everyone"
     assert answerer.calls == 1
+
+
+def test_default_engine_is_native_and_never_touches_the_graph_loader(monkeypatch):
+    def _boom():
+        raise AssertionError("graph loader must not run for the native engine")
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", _boom)
+
+    result = asyncio.run(analyze_response_async(
+        _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1, index=_FakeIndex()))
+
+    assert result == "native answer"
+
+
+def test_langgraph_engine_runs_the_graph_runner_with_history(monkeypatch):
+    captured = {}
+
+    def _fake_runner(answerer, question, tools, tool_dispatch, fallback, history=None):
+        captured.update(question=question, history=history, tools=tools, names=set(tool_dispatch))
+        return "graph answer"
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", lambda: _fake_runner)
+
+    result = asyncio.run(analyze_response_async(
+        _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+        index=_FakeIndex(), history=[{"role": "user", "content": "earlier"}], engine="langgraph"))
+
+    assert result == "graph answer"
+    assert captured["history"] == [{"role": "user", "content": "earlier"}]
+    assert captured["names"] == {"run_damage_calc", "get_stored_team", "get_usage_stats"}
+
+
+def test_langgraph_engine_falls_back_to_native_when_langgraph_cannot_be_imported(monkeypatch):
+    def _missing():
+        raise ImportError("No module named 'langgraph'")
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", _missing)
+
+    result = asyncio.run(analyze_response_async(
+        _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+        index=_FakeIndex(), engine="langgraph"))
+
+    assert result == "native answer"
+
+
+def test_langgraph_fallback_callable_gives_the_plain_rag_answer(monkeypatch):
+    def _fake_runner(answerer, question, tools, tool_dispatch, fallback, history=None):
+        return fallback()
+
+    monkeypatch.setattr("bot.agentic._load_graph_runner", lambda: _fake_runner)
+
+    result = asyncio.run(analyze_response_async(
+        _FakeAnswerer("native answer"), "q", _RECORDS, _MOVES, _ITEMS, _USAGE, user_id=1,
+        index=_FakeIndex(), engine="langgraph"))
+
+    assert result == "plain RAG fallback answer"

@@ -2162,3 +2162,32 @@ def test_llmstatus_command_has_no_fallback_line_for_a_plain_answerer():
     asyncio.run(command.callback(interaction))
 
     assert "Bedrock" not in _extract_text(interaction.followup.send)
+
+
+def test_parse_analyze_engine_accepts_known_values_and_defaults_to_native():
+    from bot.main import _parse_analyze_engine
+
+    assert _parse_analyze_engine(None) == "native"
+    assert _parse_analyze_engine("") == "native"
+    assert _parse_analyze_engine("LangGraph") == "langgraph"
+    assert _parse_analyze_engine("bogus") == "native"
+
+
+def test_analyze_command_passes_engine_only_when_langgraph_is_selected(monkeypatch):
+    seen = []
+
+    async def _fake(answerer, question, records, moves, items, usage, user_id, index=None, bm25_index=None, **kwargs):
+        seen.append(kwargs)
+        return "ok"
+
+    monkeypatch.setattr("bot.main.analyze_response_async", _fake)
+
+    for engine in ("native", "langgraph"):
+        _client, tree = build_client(analyze_engine=engine)
+        interaction = MagicMock()
+        interaction.user.id = 1
+        interaction.response.defer = AsyncMock()
+        interaction.followup.send = AsyncMock()
+        asyncio.run(tree.get_command("analyze").callback(interaction, question="q"))
+
+    assert seen == [{}, {"engine": "langgraph"}]

@@ -234,6 +234,19 @@ little headroom if the MacBook is under load or reached over a slow
 Tailscale path -- consider raising `LLM_TIMEOUT` (e.g. 60) in `.env` before
 enabling `STRUCTURED_ASK`.
 
+### LangGraph `/analyze` engine (`ANALYZE_ENGINE`)
+
+`ANALYZE_ENGINE=langgraph` runs the `/analyze` tool loop as a LangGraph graph
+instead of the hand-rolled loop. It is **off by default** (`native`).
+LangGraph needs Python >= 3.10, but the server's Python version has not been
+verified (it may be 3.9), so check `.venv/bin/python --version` on the server
+first. To enable: install `requirements-langgraph.txt` into the server venv
+(`sudo -u pikarag .venv/bin/pip install -r requirements-langgraph.txt`), add
+the variable to `/opt/pikarag/.env`, and `sudo systemctl restart
+pikarag-bot.service`. If LangGraph cannot be imported the bot logs a line and
+uses the native engine, so a bad install never breaks `/analyze`.
+**Rollback:** unset the variable and restart.
+
 ### Prompt-injection guardrails (`GUARDRAILS`)
 
 `GUARDRAILS=1` in `/opt/pikarag/.env` turns on the prompt-injection defenses

@@ -93,14 +93,20 @@ def _owner_only(interaction: discord.Interaction) -> bool:
         return False
 
 
+def _parse_analyze_engine(value) -> str:
+    engine = (value or "").strip().lower()
+    return engine if engine in ("native", "langgraph") else "native"
+
+
 def build_client(
     index=None, answerer=None, raw_answerer=None, records=None, moves=None, usage=None, items=None,
-    bm25_index=None, structured_ask: bool = False, guardrails: bool = False,
+    bm25_index=None, structured_ask: bool = False, guardrails: bool = False, analyze_engine: str = "native",
 ) -> tuple[discord.Client, app_commands.CommandTree]:
     # Guardrail kwargs are passed only when the flag is on, so the default
     # calls are unchanged.
     guard_kwargs = {"guardrails": True} if guardrails else {}
     team_kwargs = {"sanitize": True} if guardrails else {}
+    engine_kwargs = {"engine": analyze_engine} if analyze_engine != "native" else {}
 
     def _parse_channel_ids(env_var: str) -> set[int]:
         channel_ids: set[int] = set()
@@ -548,7 +554,7 @@ def build_client(
         await interaction.response.defer()
         answer = await analyze_response_async(
             raw_answerer, question, records, moves, items, usage, interaction.user.id,
-            index=index, bm25_index=bm25_index, **guard_kwargs,
+            index=index, bm25_index=bm25_index, **guard_kwargs, **engine_kwargs,
         )
         await interaction.followup.send(embed=_embed("analyze", answer))
 
@@ -570,7 +576,7 @@ def build_client(
                 answer = await analyze_response_async(
                     raw_answerer, question, records, moves, items, usage,
                     message.author.id, index=index, bm25_index=bm25_index,
-                    history=history, **guard_kwargs,
+                    history=history, **guard_kwargs, **engine_kwargs,
                 )
             mention_kwargs = {"allowed_mentions": discord.AllowedMentions.none()} if guardrails else {}
             await message.reply(_truncate_for_reply(answer), **mention_kwargs)
@@ -673,6 +679,7 @@ def main() -> None:
         bm25_index=BM25Index(records, items),
         structured_ask=os.environ.get("STRUCTURED_ASK") == "1",
         guardrails=guardrails,
+        analyze_engine=_parse_analyze_engine(os.environ.get("ANALYZE_ENGINE")),
     )
     client.run(token)
 
