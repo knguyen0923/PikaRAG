@@ -20,9 +20,24 @@ CREATE TABLE IF NOT EXISTS ask_log (
 """
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS will not
+# add them to a database created earlier (e.g. the one already on the live
+# server), so _connect adds any that are missing. All nullable, so existing
+# rows stay valid and the ALTER is non-destructive.
+_MIGRATION_COLUMNS = (
+    ("structured_status", "TEXT"),
+    ("retry_count", "INTEGER"),
+    ("failure_kinds", "TEXT"),
+)
+
+
 def _connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.execute(_CREATE_TABLE_SQL)
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(ask_log)")}
+    for name, sql_type in _MIGRATION_COLUMNS:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE ask_log ADD COLUMN {name} {sql_type}")
     return conn
 
 
@@ -37,14 +52,22 @@ def log_ask(
     degraded: bool,
     latency_ms: int,
     db_path: str = DEFAULT_DB_PATH,
+    *,
+    structured_status: Optional[str] = None,
+    retry_count: Optional[int] = None,
+    failure_kinds: Optional[list] = None,
 ) -> None:
+    # The structured_* fields are keyword-only on purpose: tests/conftest.py
+    # patches log_ask.__defaults__ with a 1-tuple to redirect db_path, and
+    # keyword-only defaults live in __kwdefaults__, so they don't disturb it.
     conn = _connect(db_path)
     try:
         conn.execute(
             """
             INSERT INTO ask_log
-                (timestamp, question, retrieved_chunks, sources, best_distance, gate_fired, answer, degraded, latency_ms)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (timestamp, question, retrieved_chunks, sources, best_distance, gate_fired, answer, degraded,
+                 latency_ms, structured_status, retry_count, failure_kinds)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 timestamp,
@@ -56,6 +79,9 @@ def log_ask(
                 answer,
                 int(degraded),
                 latency_ms,
+                structured_status,
+                retry_count,
+                json.dumps(failure_kinds) if failure_kinds is not None else None,
             ),
         )
         conn.commit()
@@ -102,7 +128,8 @@ def get_last_ask_log(db_path: str = DEFAULT_DB_PATH) -> Optional[dict]:
     try:
         cursor = conn.execute(
             "SELECT timestamp, question, retrieved_chunks, sources, best_distance, "
-            "gate_fired, answer, degraded, latency_ms FROM ask_log ORDER BY id DESC LIMIT 1"
+            "gate_fired, answer, degraded, latency_ms, structured_status, retry_count, failure_kinds "
+            "FROM ask_log ORDER BY id DESC LIMIT 1"
         )
         row = cursor.fetchone()
         if row is None:
@@ -117,6 +144,9 @@ def get_last_ask_log(db_path: str = DEFAULT_DB_PATH) -> Optional[dict]:
             "answer": row[6],
             "degraded": bool(row[7]),
             "latency_ms": row[8],
+            "structured_status": row[9],
+            "retry_count": row[10],
+            "failure_kinds": json.loads(row[11]) if row[11] else [],
         }
     finally:
         conn.close()

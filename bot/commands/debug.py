@@ -38,7 +38,7 @@ def format_debug_last(row: Optional[dict]) -> str:
 
     best_distance_text = f"{row['best_distance']:.4f}" if row["best_distance"] is not None else "none"
 
-    return (
+    formatted = (
         f"**Timestamp:** {row['timestamp']}\n"
         f"**Question:** {question}\n"
         f"**Answer:** {answer}\n"
@@ -49,3 +49,10 @@ def format_debug_last(row: Optional[dict]) -> str:
         f"**Degraded (offline):** {row['degraded']}\n"
         f"**Latency:** {row['latency_ms']}ms"
     )
+    if row.get("structured_status"):
+        kinds = ", ".join(row.get("failure_kinds") or []) or "none"
+        formatted += (
+            f"\n**Structured:** {row['structured_status']} "
+            f"(retries: {row.get('retry_count')}, failures: {kinds})"
+        )
+    return formatted

@@ -1,3 +1,5 @@
+import sqlite3
+
 from rag.observability import get_last_ask_log, get_log_summary, log_ask, prune_old_logs
 
 
@@ -130,3 +132,43 @@ def test_get_log_summary_aggregates_counts_and_average_latency(tmp_path):
     assert summary["gate_fired_count"] == 1
     assert summary["degraded_count"] == 1
     assert summary["avg_latency_ms"] == 200.0
+
+
+def _old_schema_db(path):
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE ask_log (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, "
+        "question TEXT NOT NULL, retrieved_chunks TEXT NOT NULL, sources TEXT, best_distance REAL, "
+        "gate_fired INTEGER NOT NULL, answer TEXT, degraded INTEGER NOT NULL, latency_ms INTEGER NOT NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_log_ask_migrates_an_existing_database_that_lacks_the_structured_columns(tmp_path):
+    db_path = str(tmp_path / "old.db")
+    _old_schema_db(db_path)
+
+    log_ask(
+        timestamp="2026-12-03T00:00:00+00:00", question="q", retrieved_chunks=[], sources=[],
+        best_distance=0.4, gate_fired=False, answer="a", degraded=False, latency_ms=5,
+        structured_status="retried_ok", retry_count=1, failure_kinds=["citation"], db_path=db_path,
+    )
+    row = get_last_ask_log(db_path=db_path)
+
+    assert row["structured_status"] == "retried_ok"
+    assert row["retry_count"] == 1
+    assert row["failure_kinds"] == ["citation"]
+
+
+def test_log_ask_without_structured_fields_reads_back_nones(tmp_path):
+    db_path = str(tmp_path / "plain.db")
+    log_ask(
+        timestamp="t", question="q", retrieved_chunks=[], sources=[], best_distance=None,
+        gate_fired=True, answer="a", degraded=False, latency_ms=1, db_path=db_path,
+    )
+    row = get_last_ask_log(db_path=db_path)
+
+    assert row["structured_status"] is None
+    assert row["retry_count"] is None
+    assert row["failure_kinds"] == []

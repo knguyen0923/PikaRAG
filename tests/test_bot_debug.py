@@ -115,3 +115,32 @@ def test_format_debug_last_stays_under_discord_embed_description_limit_worst_cas
     formatted = format_debug_last(row)
 
     assert len(formatted) <= 4096
+
+
+_BASE_ROW = {
+    "timestamp": "2026-12-03T12:00:00+00:00",
+    "question": "How bulky is Gyarados?",
+    "answer": "Gyarados has 95 base HP.",
+    "sources": [],
+    "retrieved_chunks": [],
+    "best_distance": 0.4,
+    "gate_fired": False,
+    "degraded": False,
+    "latency_ms": 900,
+}
+
+
+def test_format_debug_last_shows_the_structured_line_when_present():
+    row = dict(_BASE_ROW, structured_status="retried_ok", retry_count=1, failure_kinds=["citation"])
+
+    formatted = format_debug_last(row)
+
+    assert "**Structured:** retried_ok (retries: 1, failures: citation)" in formatted
+
+
+def test_format_debug_last_omits_the_structured_line_for_rows_without_it():
+    plain = format_debug_last(_BASE_ROW)
+    with_nones = format_debug_last(dict(_BASE_ROW, structured_status=None, retry_count=None, failure_kinds=[]))
+
+    assert "Structured" not in plain
+    assert with_nones == plain
