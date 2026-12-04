@@ -161,7 +161,7 @@ process was itself worth learning from:
 ## By the numbers
 
 - **96 commits, 262 tests** at the original 9-day build's initial launch
-  (2026-09-12) — **299 commits, 612 tests** as of this writing, across
+  (2026-09-12) — **437 commits, 930 tests** as of 2026-12-04, across
   follow-on feature work (local-LLM migration off paid Claude, eval
   harness, entity-aware retrieval, hybrid BM25 retrieval, observability,
   agentic tool-calling) that continued well past that original window
@@ -224,7 +224,16 @@ Numbers that moved, not just numbers that exist:
   `CircuitBreaker`/degrade-to-offline-message pattern originally built for
   Haiku failures carried over unchanged, now guarding against the local
   host being asleep/unreachable instead of a paid API outage.
-- **Prompt-injection guardrails (Phase 2, `GUARDRAILS`, default off; 25-case
+- **Rollout (2026-12-04).** Phases 0-5 deployed to the Oracle instance
+  (server moved from `2b36116` to `8282d5b`; bot reconnected cleanly, `/ping`
+  verified). `GUARDRAILS=1` enabled in production; `STRUCTURED_ASK`,
+  `ANALYZE_ENGINE=langgraph` and `BEDROCK_FALLBACK` left off. The MCP server
+  was registered in Claude Code at user scope and its tools confirmed working
+  from a Claude Code session (damage range and usage stats for a Garchomp /
+  Incineroar query). Server cleanup: the unused `anthropic` package and a stale
+  Anthropic comment in `.env` removed (no key was present). Production cost
+  is still $0/month; no metered API is configured anywhere.
+- **Prompt-injection guardrails (Phase 2, `GUARDRAILS`, default off in code, **on in production since 2026-12-04**; 25-case
   adversarial set, local `qwen3.5:9b`, measured 2026-12-04).** Attack success,
   3 runs each: baseline **4%, 16%, 16% (mean 12%)** -> guardrails on **4%, 8%,
   4% (mean 5.3%)**; with `STRUCTURED_ASK` also on, 12% / 4% (mean 8%). The
