@@ -255,6 +255,30 @@ class OllamaAnswerer:
             print(f"OllamaAnswerer call failed: {e!r}")
             return OFFLINE_MESSAGE
 
+    def chat_step(self, messages: list, tools: Optional[list] = None) -> Optional[dict]:
+        """One /api/chat call, returning the assistant `message` dict (which
+        may carry `tool_calls`), or None on any network/parse failure. A
+        building block for engines that own the loop themselves (e.g. the
+        LangGraph engine in bot/analyze_graph.py); answer_with_tools is
+        unchanged and keeps its own loop."""
+        payload = {
+            "model": self._model,
+            "messages": messages,
+            "stream": False,
+            "options": {"num_predict": 1024},
+        }
+        if tools:
+            payload["tools"] = tools
+        try:
+            response = self._client.post(
+                f"http://{self._host}/api/chat", json=payload, timeout=self._timeout
+            )
+            response.raise_for_status()
+            return response.json()["message"]
+        except (requests.RequestException, KeyError, TypeError) as e:
+            print(f"OllamaAnswerer call failed: {e!r}")
+            return None
+
     def check_health(self) -> dict:
         """Cheap liveness probe for /llmstatus: hits Ollama's own /api/tags
         endpoint (lists locally-available models) instead of running real

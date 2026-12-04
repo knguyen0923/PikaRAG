@@ -424,3 +424,33 @@ def test_guarded_answerer_appends_the_guard_rule_to_every_system_prompt():
         client = _FakeOllamaClient(response_json={"message": {"content": "{}"}})
         call(OllamaAnswerer(host="h:11434", client=client, guarded=True))
         assert _system_of(client) == f"{base} {GUARD_RULE}"
+
+
+def test_chat_step_returns_the_assistant_message_and_sends_tools():
+    message = {"role": "assistant", "content": "hi", "tool_calls": [{"function": {"name": "t", "arguments": {}}}]}
+    client = _FakeOllamaClient(response_json={"message": message})
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    result = answerer.chat_step([{"role": "user", "content": "q"}], tools=[{"type": "function"}])
+
+    assert result == message
+    sent = client.calls[0]["json"]
+    assert sent["tools"] == [{"type": "function"}]
+    assert sent["messages"] == [{"role": "user", "content": "q"}]
+    assert sent["stream"] is False
+
+
+def test_chat_step_omits_tools_when_none_are_given():
+    client = _FakeOllamaClient(response_json={"message": {"content": "x"}})
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    answerer.chat_step([{"role": "user", "content": "q"}])
+
+    assert "tools" not in client.calls[0]["json"]
+
+
+def test_chat_step_returns_none_on_a_network_failure():
+    client = _FakeOllamaClient(exception=requests.ConnectionError("down"))
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+
+    assert answerer.chat_step([{"role": "user", "content": "q"}]) is None
