@@ -1,6 +1,10 @@
 import requests
 
-from rag.answer import MALFORMED_TOOL_CALL_MESSAGE, OFFLINE_MESSAGE, OllamaAnswerer
+from rag.answer import (
+    MALFORMED_TOOL_CALL_MESSAGE, OFFLINE_MESSAGE, STRUCTURED_SYSTEM_PROMPT, SYSTEM_PROMPT, TOOLS_SYSTEM_PROMPT,
+    OllamaAnswerer,
+)
+from rag.guardrails import GUARD_RULE
 
 
 class _FakeOllamaResponse:
@@ -395,3 +399,28 @@ def test_answer_structured_returns_the_offline_message_on_a_network_failure():
     answerer = OllamaAnswerer(host="h:11434", client=client)
 
     assert answerer.answer_structured("Q?", "ctx") == OFFLINE_MESSAGE
+
+
+def _system_of(client):
+    return client.calls[0]["json"]["messages"][0]["content"]
+
+
+def test_unguarded_answerer_system_prompts_are_exactly_the_originals():
+    client = _FakeOllamaClient(response_json={"message": {"content": "{}"}})
+    answerer = OllamaAnswerer(host="h:11434", client=client)
+    answerer.answer("q", "c")
+    assert _system_of(client) == SYSTEM_PROMPT
+    client2 = _FakeOllamaClient(response_json={"message": {"content": "{}"}})
+    OllamaAnswerer(host="h:11434", client=client2).answer_structured("q", "c")
+    assert _system_of(client2) == STRUCTURED_SYSTEM_PROMPT
+
+
+def test_guarded_answerer_appends_the_guard_rule_to_every_system_prompt():
+    for call, base in [
+        (lambda a: a.answer("q", "c"), SYSTEM_PROMPT),
+        (lambda a: a.answer_structured("q", "c"), STRUCTURED_SYSTEM_PROMPT),
+        (lambda a: a.answer_with_tools("q", [], {}), TOOLS_SYSTEM_PROMPT),
+    ]:
+        client = _FakeOllamaClient(response_json={"message": {"content": "{}"}})
+        call(OllamaAnswerer(host="h:11434", client=client, guarded=True))
+        assert _system_of(client) == f"{base} {GUARD_RULE}"

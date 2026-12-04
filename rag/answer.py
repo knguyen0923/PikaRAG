@@ -3,6 +3,7 @@ from typing import Optional
 
 import requests
 
+from rag.guardrails import GUARD_RULE
 from rag.schema import AskAnswer
 
 SYSTEM_PROMPT = (
@@ -69,11 +70,16 @@ class OllamaAnswerer:
     callers can swap in a fake for testing without a live Ollama server.
     """
 
-    def __init__(self, host: str, model: str = "qwen3.5:9b", client=None, timeout: float = 30.0):
+    def __init__(self, host: str, model: str = "qwen3.5:9b", client=None, timeout: float = 30.0,
+                 guarded: bool = False):
         self._client = client if client is not None else requests
         self._host = host
         self._model = model
         self._timeout = timeout
+        self._guarded = guarded
+
+    def _system(self, base: str) -> str:
+        return f"{base} {GUARD_RULE}" if self._guarded else base
 
     @property
     def model(self) -> str:
@@ -86,7 +92,7 @@ class OllamaAnswerer:
                 json={
                     "model": self._model,
                     "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "system", "content": self._system(SYSTEM_PROMPT)},
                         {"role": "user", "content": f"Context:\n{context_block}\n\nQuestion: {question}"},
                     ],
                     "stream": False,
@@ -114,7 +120,7 @@ class OllamaAnswerer:
                 json={
                     "model": self._model,
                     "messages": [
-                        {"role": "system", "content": STRUCTURED_SYSTEM_PROMPT},
+                        {"role": "system", "content": self._system(STRUCTURED_SYSTEM_PROMPT)},
                         {"role": "user", "content": user_content},
                     ],
                     "stream": False,
@@ -176,7 +182,7 @@ class OllamaAnswerer:
         the caller is expected to check for this sentinel and degrade to a
         plain RAG answer. Returns OFFLINE_MESSAGE on any network/parsing
         failure talking to Ollama itself, same as answer()/answer_bare()."""
-        messages = [{"role": "system", "content": TOOLS_SYSTEM_PROMPT}]
+        messages = [{"role": "system", "content": self._system(TOOLS_SYSTEM_PROMPT)}]
         if history:
             messages.extend(history)
         messages.append({"role": "user", "content": question})

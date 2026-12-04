@@ -2,6 +2,7 @@ import asyncio
 from typing import Optional
 
 from rag.answer import OFFLINE_MESSAGE
+from rag.guardrails import filter_output, wrap_context
 from rag.retrieve import build_context_block
 from rag.structured import STATUS_FALLBACK, STATUS_OFFLINE, TEAM_CONTEXT_ID, answer_validated
 
@@ -51,12 +52,16 @@ def format_ask_response(result: dict) -> str:
     return f"{result['answer']}\n\nSources: {_format_sources(result['sources'])}"
 
 
-def _structured_response(answerer, question: str, context: dict, extra_context: Optional[str]) -> dict:
+def _structured_response(
+    answerer, question: str, context: dict, extra_context: Optional[str], guardrails: bool = False
+) -> dict:
     allowed_ids = {chunk["id"] for chunk in context["retrieved_chunks"]}
     context_text = context["text"]
     if extra_context:
         context_text = f"[{TEAM_CONTEXT_ID}] {extra_context}\n\n{context_text}"
         allowed_ids.add(TEAM_CONTEXT_ID)
+    if guardrails:
+        context_text = wrap_context(context_text)
 
     outcome = answer_validated(answerer, question, context_text, allowed_ids)
 
@@ -79,12 +84,13 @@ def _structured_response(answerer, question: str, context: dict, extra_context: 
         chunk["id"]: source for chunk, source in zip(context["retrieved_chunks"], context["sources"])
     }
     source_by_id[TEAM_CONTEXT_ID] = {"name": "Your team", "chunk_type": "team"}
+    answer_text = filter_output(outcome.answer.answer) if guardrails else outcome.answer.answer
     if outcome.answer.insufficient_context:
         # "I don't know" is not grounded in anything, so don't dress it with sources.
-        return {**base, "answer": outcome.answer.answer}
+        return {**base, "answer": answer_text}
     cited = list(dict.fromkeys(outcome.answer.citations))  # de-duplicate, keep order
     sources = [source_by_id[c] for c in cited if c in source_by_id]
-    return {**base, "answer": outcome.answer.answer, "citations": cited, "sources": sources}
+    return {**base, "answer": answer_text, "citations": cited, "sources": sources}
 
 
 def ask_response(
@@ -97,6 +103,7 @@ def ask_response(
     extra_context: Optional[str] = None,
     bm25_index=None,
     structured: bool = False,
+    guardrails: bool = False,
 ) -> dict:
     if len(question) > MAX_QUESTION_LENGTH:
         return {
@@ -125,13 +132,17 @@ def ask_response(
         }
 
     if structured:
-        return _structured_response(answerer, question, context, extra_context)
+        return _structured_response(answerer, question, context, extra_context, guardrails)
 
     context_text = context["text"]
     if extra_context:
         context_text = f"{extra_context}\n\n{context_text}"
+    if guardrails:
+        context_text = wrap_context(context_text)
 
     answer = answerer.answer(question, context_text)
+    if guardrails:
+        answer = filter_output(answer)  # never alters OFFLINE_MESSAGE or GATE_MESSAGE
     if answer == OFFLINE_MESSAGE:
         return {
             "answer": answer,
@@ -158,6 +169,7 @@ async def ask_response_async(
     extra_context: Optional[str] = None,
     bm25_index=None,
     structured: bool = False,
+    guardrails: bool = False,
 ) -> dict:
     """Run ask_response in a worker thread so the caller's event loop stays free.
 
@@ -176,4 +188,5 @@ async def ask_response_async(
         extra_context,
         bm25_index,
         structured,
+        guardrails,
     )

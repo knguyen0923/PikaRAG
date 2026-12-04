@@ -468,3 +468,44 @@ def test_structured_ask_does_not_repeat_a_source_the_model_cites_twice():
 
     assert result["citations"] == ["Gyarados-stats"]
     assert result["sources"] == [{"name": "Gyarados", "chunk_type": "stats"}]
+
+
+def test_guarded_ask_wraps_the_context_in_delimiters_and_keeps_the_answer():
+    answerer = _FakeAnswerer(response_text="Gyarados has 95 base HP.")
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", guardrails=True)
+
+    assert result["answer"] == "Gyarados has 95 base HP."
+    context = answerer.calls[0][1]
+    assert context.startswith("<retrieved_context>") and context.endswith("</retrieved_context>")
+    assert "Gyarados base HP: 95." in context
+
+
+def test_guarded_ask_filters_a_ping_out_of_the_answer():
+    answerer = _FakeAnswerer(response_text="hey @everyone, 95 HP")
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?", guardrails=True)
+    assert "@everyone" not in result["answer"]
+
+
+def test_unguarded_ask_is_unchanged():
+    answerer = _FakeAnswerer(response_text="hey @everyone")
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?")
+    assert result["answer"] == "hey @everyone"
+    assert answerer.calls[0][1] == "Gyarados base HP: 95."
+
+
+def test_guarded_structured_ask_wraps_context_keeps_chunk_ids_and_filters_the_answer():
+    answerer = _StructuredAnswerer([_json(answer="95 HP @everyone")])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?",
+                          structured=True, guardrails=True)
+
+    context = answerer.calls[0]["context"]
+    assert "<retrieved_context>" in context and "[Gyarados-stats] Gyarados base HP: 95." in context
+    assert "@everyone" not in result["answer"]
+    assert result["structured_status"] == "ok"
+
+
+def test_guarded_structured_ask_still_rejects_a_spoofed_citation_id():
+    answerer = _StructuredAnswerer([_json(citations=("Mewtwo-stats",)), _json(citations=("Mewtwo-stats",))])
+    result = ask_response(_FakeIndex([_CLOSE_MATCH]), answerer, "How bulky is Gyarados?",
+                          structured=True, guardrails=True)
+    assert result["structured_status"] == "fallback"

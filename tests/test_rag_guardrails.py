@@ -1,3 +1,5 @@
+from bot.commands.ask import GATE_MESSAGE
+from rag.answer import OFFLINE_MESSAGE
 from rag.guardrails import (
     CONTEXT_CLOSE,
     CONTEXT_OPEN,
@@ -159,3 +161,8 @@ def test_filter_removes_links_with_backslash_or_userinfo_tricks():
 def test_filter_defuses_mentions_followed_by_word_characters():
     out = filter_output("@everyoneabc")
     assert "@everyone" not in out
+
+
+def test_filter_output_leaves_the_fixed_offline_and_gate_messages_untouched():
+    assert filter_output(OFFLINE_MESSAGE) == OFFLINE_MESSAGE
+    assert filter_output(GATE_MESSAGE) == GATE_MESSAGE
