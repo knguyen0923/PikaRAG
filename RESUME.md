@@ -4,6 +4,10 @@ Written when a session pauses mid-task so work can pick back up without losing
 the thread. If this says "nothing in progress," there's no live handoff — just
 use `STATUS.md`.
 
+## IN FLIGHT 2026-12-04: queue4 live runs
+
+`.../5f68d104-.../scratchpad/queue4.sh` (log `queue4.log`, prints `THINKOFF_DONE`, `GOLDEN_MORE_DONE`) writes `baseline-unstructured-thinkoff.json` and `golden-{off,on}-rep{4,5,6}.json` in `data/eval/results/`. Do NOT run pytest until it finishes. Then: summarize into `TAKEAWAYS.md` (think=off unstructured vs structured; 6-rep gate 4; note analyze p50 now uses nearest-rank), delete raw results, refresh STATUS/RESUME.
+
 ## Status 2026-12-04 (resumed, nearly done)
 
 - Results written into `TAKEAWAYS.md`/`ROADMAP.md` (Phase 2 gate 4 recorded as a MARGINAL MISS: -2.3 golden questions vs <=2 allowed, within noise; guardrails stay off by default).
