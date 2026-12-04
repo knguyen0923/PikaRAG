@@ -16,7 +16,7 @@ which is more specific than this snapshot.
 Deployed and live: Discord bot on Oracle Cloud (Always Free tier, systemd,
 always-on, $0/month), `/ask` served by self-hosted Ollama (`qwen3.5:9b`,
 a thinking model) on a MacBook reached over Tailscale, $0 per query — no
-metered API anywhere in the system. 648/648 tests passing, CI green
+metered API anywhere in the system. 653/653 tests passing, CI green
 (lint + coverage + pinned-dep checks). Data current for Regulation M-C
 (345 legal Pokémon, 197 items).
 
@@ -32,7 +32,7 @@ Added mention-triggered Q&A (2026-09-21, commit `88fcbef`): a new
 answer (`bot/conversation.py`'s `should_respond_to_mention`/
 `strip_bot_mention`) in channels separate from the always-on
 `CONVERSATION_CHANNEL_IDS` chat channels — no rolling history kept for
-mention answers. Not yet deployed to the live Oracle instance.
+mention answers. Deployed to the live Oracle instance (verified 2026-12-03).
 
 A code-review polish pass (2026-09-20/21, commit `db24ca3`) fixed 6 bugs
 in the conversational chat feature: the privileged `message_content`
@@ -47,11 +47,23 @@ un-threaded on the event loop. Pulled and restarted on the live Oracle
 instance same-day; gateway reconnect confirmed clean in
 `journalctl -u pikarag-bot.service`.
 
-Also noted but **not yet investigated**: a `/ask` call in the live logs
-failed with `Could not resolve authentication method... api_key/
-auth_token/credentials` (looks like a ChromaDB client auth error) —
-unrelated to the chat fixes above, pre-existing, needs a follow-up
-session.
+Earlier-noted `/ask` error `Could not resolve authentication method...
+api_key/auth_token/credentials` — **diagnosed 2026-12-03, not a ChromaDB
+error**: that wording is the Anthropic SDK's, and the repo has no Anthropic
+import or dependency (the path was removed in the 2026-09-14 local-LLM
+migration). It does not occur anywhere in the server's retained journal
+(back to 2026-10-31, 483 lines), so it is not recurring; the original
+occurrence predates the retained logs and could not be dated. Guarded by
+`tests/test_no_stale_llm_clients.py`. Server leftovers to clean up by hand
+(Ken): `anthropic` 0.125.0 is still installed in `/opt/pikarag/.venv`, and
+`/opt/pikarag/.env` still mentions anthropic (probably a dead
+`ANTHROPIC_API_KEY`) — neither is used by current code.
+
+Deploy state verified 2026-12-03 (read-only): the Oracle server is at
+`2b36116`, which already contains `88fcbef` (mention Q&A) and `5c43eb0`
+(presence), so both are **deployed**. Commits since are docs only. Not
+verified (needs `.env` / Discord portal access): Message Content Intent and
+whether `MENTION_CHANNEL_IDS` is set on the server.
 
 ## Shipped features
 
@@ -108,7 +120,8 @@ One line each — see the plan/spec doc for implementation detail, or
 `ROADMAP.md` (added 2026-12-03) now holds the forward plan: Phases 0–5
 (loose ends, structured output + citation validation, prompt-injection
 guardrails, Bedrock comparison, MCP server, optional LangGraph/Databricks).
-No phase has started; Phase 0 is next. Ask Ken before starting each phase.
+Phase 0 is done (2026-12-03); Phase 1 (`PHASEPLAN.md`) is next. Ask Ken
+before starting each phase.
 
 Nothing on `IMPROVEMENTS.md` — the one remaining backlog item
 (fine-tune vs. RAG comparison) was decided against (2026-09-21): the
@@ -116,12 +129,7 @@ local LLM is meant to stay generic, not fine-tuned to this project's
 domain. The infrastructure stays in the repo unused; see
 `IMPROVEMENTS.md`.
 
-- **Needs investigation:** a ChromaDB auth error
-  (`Could not resolve authentication method...`) surfaced on a live
-  `/ask` call in the Oracle instance's logs, pre-dating the 2026-09-21
-  polish pass. Not yet root-caused.
-
-Only one other known item, and it's external:
+Only one known item, and it's external:
 
 - **Known limitation, not fixable from this repo:** Pikalytics hasn't
   published a ranked-ladder format code for Regulation M-C yet, so two

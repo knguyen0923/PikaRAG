@@ -23,9 +23,9 @@
 
 ## Phase 0 — Loose ends (one evening)
 
-- [ ] Investigate the live `/ask` error `Could not resolve authentication method... api_key/auth_token/credentials` noted in `STATUS.md` (it looks like a ChromaDB client auth issue). Find the root cause, add a regression test, and fix it.
-- [ ] Prepare the deploy of the mention-triggered Q&A feature (commit `88fcbef`). Ken runs the actual deploy on Oracle Cloud.
-- [ ] Confirm `pytest -q` and CI are green on main.
+- [x] Investigate the live `/ask` error `Could not resolve authentication method... api_key/auth_token/credentials`. Result: it is the Anthropic SDK's wording, not ChromaDB; no Anthropic code path exists in the repo, and it does not appear in the server's retained logs (back to 2026-10-31). Regression guard added (`tests/test_no_stale_llm_clients.py`). No code fix needed. (Server leftovers — `anthropic` in the venv, a mention in `.env` — are for Ken to clean up.)
+- [x] Deploy of the mention-triggered Q&A feature (`88fcbef`): already live — the server is at `2b36116`, which contains it. Still unverified: Message Content Intent and `MENTION_CHANNEL_IDS` on the server.
+- [x] Confirm `pytest -q` and CI are green on main (653 passed, ruff and pin check clean; CI green on the last pushed commit).
 
 **Done when:** no known live errors, and `STATUS.md` reflects the current deployment.
 

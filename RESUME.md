@@ -5,7 +5,9 @@ or right before a compaction) so work can pick back up without losing the
 thread. If this says "nothing in progress," there's no live handoff — just
 use `STATUS.md`.
 
-**Nothing in progress.** The fine-tune vs. RAG comparison (the one open
+**Nothing in progress.** Phase 0 of `ROADMAP.md`/`PHASEPLAN.md` finished
+2026-12-03; Phase 1 (structured output) has not been started — check in with
+Ken first. The fine-tune vs. RAG comparison (the one open
 item on `IMPROVEMENTS.md`) was decided against 2026-09-21 — the local LLM
 is meant to stay generic, not fine-tuned to this project's domain. The
 already-built infrastructure stays in the repo, unused; see
