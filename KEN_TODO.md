@@ -83,7 +83,7 @@ change. Roll back by deleting the line and restarting.
 
 | Flag | Recommendation | Why |
 |---|---|---|
-| `GUARDRAILS=1` | **Leave off for now** | Cut attack success 12% -> ~5% (8% with structured on), but golden accuracy dropped 2.3 questions on average vs the <=2 gate: a marginal miss, within noise. More reps are being run; see `TAKEAWAYS.md`. |
+| `GUARDRAILS=1` | Optional, your call | Cut attack success 12% -> ~5% (8% with structured on). Golden accuracy dropped 1.5 questions over 6 reps (gate <= 2: met; 3 reps alone showed 2.3). Attack numbers rest on only 25 cases. Reasonable to enable if you want it; see `TAKEAWAYS.md`. |
 | `STRUCTURED_ASK=1` | Optional, later | Validated JSON + citation checks; ~96-98% valid first try. **Set `LLM_TIMEOUT=60` first.** |
 | `ANALYZE_ENGINE=langgraph` | **Skip** | Measured no better than native (93% vs 97% pass, similar speed) and needs Python >= 3.10 on the server. |
 | `BEDROCK_FALLBACK=1` | **Skip** | Sends questions + context to AWS. Only worth it if you want an answer when your MacBook is off. |
@@ -119,9 +119,6 @@ Do not set `BEDROCK_FALLBACK` on the server as part of this.
 
 ## 6. Small leftovers
 
-- [ ] Delete local raw eval results when you no longer need them:
-      `rm -r data/eval/results/` (git-ignored; numbers live in `TAKEAWAYS.md`).
-      Claude will do this itself after the last write-up unless you say not to.
 - [ ] Optional: delete merged local branches
       `git branch -d feat/guardrails feat/bedrock feat/mcp-server feat/langgraph feat/structured-ask`
 - [ ] Re-check Pikalytics later for a Regulation M-C format code (Farfetch'd and

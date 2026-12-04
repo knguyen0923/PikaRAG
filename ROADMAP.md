@@ -141,6 +141,6 @@
 Replace X/Y with measured numbers from `TAKEAWAYS.md`.
 
 - **Phase 1:** Added structured JSON output with two-layer validation (schema, then retrieved-chunk citation checks), reaching 96–98% first-attempt validity (98–100% after one retry) on a 52-question golden set.
-- **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from 12% to 5.3% (8% with structured output on, where answers are never empty); golden-set accuracy gate narrowly missed (-2.3 questions vs <= 2 allowed, within run-to-run noise).
+- **Phase 2:** Built a 25-case prompt-injection eval and layered defenses (context isolation, input sanitizing, tool-argument validation), cutting attack success from 12% to 5.3% (8% with structured output on, where answers are never empty), at a 1.5-question golden-set accuracy cost over 6 reps (gate <= 2).
 - **Phase 3 (pending the Haiku runs):** Compared self-hosted Qwen with Claude Haiku on Amazon Bedrock over 5 repeated eval runs (accuracy, citation validity, latency, cost), and added Bedrock as a capped fallback.
 - **Phase 4:** Exposed retrieval, usage stats and damage calculation as an MCP server used directly by Claude Code.

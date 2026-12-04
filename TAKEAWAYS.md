@@ -210,11 +210,10 @@ Numbers that moved, not just numbers that exist:
 - **Answer accuracy 41/52 → 45/52 and ~39.5s → ~5.8s mean per question**
   (unstructured baseline vs. both structured runs). **Read with care:** the
   baseline ran with the model's default thinking, and 7 of its 11 failures
-  were *empty replies* from that; the structured runs use `think=off`. So
-  most of the accuracy and latency gain is the thinking setting, not
-  structured output itself. No unstructured run with thinking off was
-  taken, so the two effects are not separated. What the gates did show is
-  that structured mode does not make answers worse.
+  were *empty replies* from that; the structured runs use `think=off`. The
+  speed gain is the thinking setting. The accuracy gain is largely real: an
+  unstructured run with thinking off scores only ~67% (see below) vs ~87%
+  structured.
 - **Test suite: 653 → 701** across Phase 0 and Phase 1 (new unit tests with
   fake answerers for malformed JSON, schema-invalid JSON, fabricated chunk
   IDs, empty citations, retry, fallback, offline, the DB migration, and the
@@ -236,14 +235,30 @@ Numbers that moved, not just numbers that exist:
   success" is silence, not defense. The structured runs have 0 empty answers
   and a higher rate (8%), which is the fairer number; 25 cases and 2-3 runs
   is too few to claim a precise drop.
-- **Guardrail cost on the golden set (gate 4: MARGINAL MISS).** 3 reps of the
-  52 questions each: guardrails off passed **45, 47, 50 (mean 47.3)**, on
-  passed **44, 47, 44 (mean 45.0)**. The drop is 2.3 questions against a
-  gate of <= 2, so the gate is **not met**. Off's own spread (5 questions)
-  is bigger than the 2.3 gap, so the data cannot say whether guardrails or
-  noise caused it; a larger sample is needed to settle it. Mean latency per
-  question 5.79 s -> 6.09 s (1.05x, gate <= 1.15x: met). Not recommending
-  `GUARDRAILS=1` in production on this evidence alone.
+- **Guardrail cost on the golden set (gate 4: <= 2 questions).** First 3
+  reps of the 52 questions: off **45, 47, 50 (mean 47.3)**, on **44, 47, 44
+  (mean 45.0)** - a 2.3-question drop, a marginal miss. Three more reps
+  (off 45, 46, 49; on 45, 46, 47) give, over **6 reps each**, off **mean 47.0
+  (sd 2.1)** vs on **mean 45.5 (sd 1.4)**: a **1.5-question drop, inside the
+  gate**. The gate was judged on 3 reps first and missed; the extra reps are
+  more data, not a changed threshold, and the drop is smaller than the spread
+  between reps, so it is within noise. Mean latency per question 5.9 s ->
+  6.1 s (1.03x, gate <= 1.15x: met). Still not recommending `GUARDRAILS=1`
+  in production on accuracy alone: the attack-success gain is measured on only
+  25 cases.
+- **Unstructured baseline with thinking off (separates Phase 1's gain from
+  the thinking setting; `ANSWER_THINK=off`, 3 runs, 52 questions):** passed
+  **34, 37, 33 (mean 34.7, 66.7%)**, **0 empty replies**, mean **4.5 s** per
+  question. Against the earlier unstructured run with default thinking
+  (41/52, ~39.5 s, 7 of 11 failures empty replies) and structured
+  `think=off` (45-47/52, ~5.8 s): turning thinking off accounts for the
+  **speed** (~39.5 s -> ~4.5 s) and the **empty replies**, but not for
+  accuracy - with thinking off, structured mode scores **~11 questions
+  higher** (~87% vs ~67%). So the earlier claim that most of the accuracy
+  gain was just the thinking setting was wrong: structured output with
+  chunk IDs and citation checks is what adds accuracy. Cause not isolated
+  (could be the schema, the chunk-ID context, or the retry); same matcher
+  grades both.
 - **Qwen repeated eval (Phase 3 step 5, structured, N=5, golden set):**
   accuracy **89.6% +/- 2.6**, p50 latency **4.8 s**, $0 per query. The
   Bedrock/Haiku side of the comparison needs Ken's AWS setup and has not been
@@ -252,7 +267,7 @@ Numbers that moved, not just numbers that exist:
   path 52/52; search p50 10 ms, max 169 ms.
 - **`/analyze` native loop vs LangGraph (Phase 5, 10 cases x 3 runs each):**
   pass rate **96.7% (native) vs 93.3% (LangGraph)**, p50 latency **18.8 s vs
-  20.4 s**, p95 41.7 s vs 27.6 s. Differences are within one case per run, so
+  20.4 s** (as saved; percentiles are now nearest-rank, so a recompute can differ slightly), p95 41.7 s vs 27.6 s. Differences are within one case per run, so
   they are not significant. Decision: the native loop stays the default;
   LangGraph remains an opt-in flag (`ANALYZE_ENGINE=langgraph`).
 - **3 Critical bugs** caught by one whole-branch review before the

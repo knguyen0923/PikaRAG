@@ -147,13 +147,15 @@ built. Measured results for every phase are in `TAKEAWAYS.md`.
 - Optional Bedrock/Haiku runs for Phase 3 (~$0.03; needs AWS setup).
 - Server housekeeping: Message Content Intent / `MENTION_CHANNEL_IDS`
   unverified; unused `anthropic` package and stale `.env` mention.
-- Flag decisions: `GUARDRAILS` (gate 4 was a marginal miss: -2.3 golden
+- Flag decisions: `GUARDRAILS` (gate 4 met over 6 reps: -1.5 golden
   questions vs <= 2 allowed), `STRUCTURED_ASK` (raise `LLM_TIMEOUT` to ~60
   first), `ANALYZE_ENGINE=langgraph` (not worth it), `BEDROCK_FALLBACK`.
 
-**In flight (Claude):** a background eval queue writing the unstructured
-`think=off` baseline and golden reps 4-6; results go into `TAKEAWAYS.md`,
-then the raw `data/eval/results/` files are deleted. See `RESUME.md`.
+**Phase 2 gate 4 (final):** over 6 golden reps, guardrails off scores 47.0/52
+and on 45.5/52, a 1.5-question drop (gate <= 2: met; the first 3 reps alone
+showed 2.3). An unstructured `think=off` baseline scored ~67%, so structured
+output (not just the thinking setting) accounts for the accuracy gain. Details
+in `TAKEAWAYS.md`.
 
 **Known limitation, not fixable from this repo:** Pikalytics hasn't
 published a ranked-ladder format code for Regulation M-C yet, so Farfetch'd
